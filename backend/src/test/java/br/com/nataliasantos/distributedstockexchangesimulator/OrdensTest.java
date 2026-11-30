@@ -182,6 +182,70 @@ class OrdensTest {
     }
 
     @Test
+    void cancelaOrdensSemAfetarOutrasOfertasOuLiberarReservasDuasVezes() throws Exception {
+        var ativo = criarAtivo().getId();
+        try (var client = new HttpTestUtil(port); var outro = new HttpTestUtil(port);
+             var executor = Executors.newFixedThreadPool(2)) {
+            long investidor = entrar(client);
+            var token = csrf(client);
+            jdbc.update("update usuario set saldo_caixa = 100.00 where id = ?", investidor);
+            jdbc.update("insert into posicao (usuario_id, ativo_id, quantidade) values (?, ?, 10)",
+                    investidor, ativo);
+
+            long compra = registrar(client, token, ativo, "COMPRA", "10.00");
+            long outraCompra = registrar(client, token, ativo, "COMPRA", "10.00");
+            long venda = registrar(client, token, ativo, "VENDA", "15.00");
+            long outraVenda = registrar(client, token, ativo, "VENDA", "15.00");
+            var caminhoCompra = "/ordens/" + compra;
+            var caminhoVenda = "/ordens/" + venda;
+
+            // Simula uma compra parcialmente executada e a reserva correspondente.
+            jdbc.update("update ordem set quantidade_restante = 1 where id = ?", compra);
+            jdbc.update("update usuario set saldo_reservado = 30.00 where id = ?", investidor);
+
+            assertEquals(401, outro.enviar("DELETE", caminhoCompra, null, csrf(outro)).statusCode());
+            entrar(outro);
+            assertEquals(404, outro.enviar("DELETE", caminhoCompra, null, csrf(outro)).statusCode());
+            assertEquals(403, client.enviar("DELETE", caminhoCompra, null, null).statusCode());
+
+            var antes = consultarLivro(client, ativo);
+            assertEquals(List.of(compra, outraCompra), ids(antes.get("compras")));
+            assertEquals(List.of(venda, outraVenda), ids(antes.get("vendas")));
+
+            var largada = new CountDownLatch(2);
+            Callable<Integer> cancelar = () -> {
+                largada.countDown();
+                assertTrue(largada.await(5, TimeUnit.SECONDS));
+                return client.enviar("DELETE", caminhoCompra, null, token).statusCode();
+            };
+            var primeira = executor.submit(cancelar);
+            var segunda = executor.submit(cancelar);
+            assertEquals(200, primeira.get(15, TimeUnit.SECONDS));
+            assertEquals(200, segunda.get(15, TimeUnit.SECONDS));
+
+            var resposta = client.enviar("DELETE", caminhoVenda, null, token);
+            assertEquals(200, resposta.statusCode(), resposta.body());
+            assertEquals("CANCELADA", client.dados(resposta).get("status").asString());
+            assertEquals(200, client.enviar("DELETE", caminhoVenda, null, token).statusCode());
+
+            var livro = consultarLivro(client, ativo);
+            assertEquals(List.of(outraCompra), ids(livro.get("compras")));
+            assertEquals(List.of(outraVenda), ids(livro.get("vendas")));
+            for (long id : List.of(compra, venda)) {
+                var persistida = ordens.findById(id).orElseThrow();
+                assertEquals("CANCELADA", persistida.getStatus().name());
+                assertFalse(persistida.isReservaAtiva());
+            }
+            assertEquals(1, ordens.findById(compra).orElseThrow().getQuantidadeRestante());
+            assertEquals(new BigDecimal("20.00"), jdbc.queryForObject(
+                    "select saldo_reservado from usuario where id = ?", BigDecimal.class, investidor));
+            assertEquals(2, jdbc.queryForObject(
+                    "select quantidade_reservada from posicao where usuario_id = ? and ativo_id = ?",
+                    Integer.class, investidor, ativo));
+        }
+    }
+
+    @Test
     void serializaAdmissaoDeInvestidoresDistintosNoMesmoAtivo() throws Exception {
         var ativo = criarAtivo().getId();
         try (var a = new HttpTestUtil(port); var b = new HttpTestUtil(port);

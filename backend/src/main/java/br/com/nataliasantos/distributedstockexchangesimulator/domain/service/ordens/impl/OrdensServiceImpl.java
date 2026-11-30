@@ -3,6 +3,7 @@ package br.com.nataliasantos.distributedstockexchangesimulator.domain.service.or
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.ordem.OrdemDTO;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResult;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResultUtil;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.StatusOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.TipoOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ordem.Ordem;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.usuario.Usuario;
@@ -54,6 +55,51 @@ public class OrdensServiceImpl implements OrdensService {
                 ativo.proximaSequenciaOrdem());
         ordem.ativarReserva();
         return resultUtil.resultSucesso(HttpStatus.CREATED, OrdensUtil.paraResponse(ordemRepository.save(ordem)));
+    }
+
+    @Override
+    @Transactional
+    public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> cancelar(Long idInvestidor, Long idOrdem) {
+        var idAtivo = ordemRepository.buscarAtivoDaOrdem(idOrdem, idInvestidor)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
+
+        ativoRepository.buscarParaAtualizacao(idAtivo)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
+
+        var ordem = ordemRepository.findById(idOrdem)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
+
+        if (ordem.getStatus() != StatusOrdem.CANCELADA) {
+            if (ordem.getStatus() != StatusOrdem.PENDENTE || ordem.getQuantidadeRestante() <= 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A ordem não está aberta para cancelamento");
+            }
+            if (ordem.isReservaAtiva()) {
+                liberarReserva(idInvestidor, idAtivo, ordem);
+            }
+            ordem.cancelar();
+        }
+
+        return resultUtil.resultSucesso(HttpStatus.OK, OrdensUtil.paraResponse(ordem));
+    }
+
+    private void liberarReserva(Long idInvestidor, Long idAtivo, Ordem ordem) {
+        int quantidade = ordem.getQuantidadeRestante();
+        if (ordem.getTipo() == TipoOrdem.COMPRA) {
+            var investidor = usuarioRepository.buscarParaAtualizacao(idInvestidor)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Investidor não encontrado"));
+            var valor = ordem.getPreco().multiply(BigDecimal.valueOf(quantidade));
+            if (investidor.getSaldoReservado().compareTo(valor) < 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Saldo reservado insuficiente para cancelar a ordem");
+            }
+            investidor.setSaldoReservado(investidor.getSaldoReservado().subtract(valor));
+        } else {
+            var posicao = posicaoRepository.findByUsuarioIdAndAtivoId(idInvestidor, idAtivo)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Posição da ordem não encontrada"));
+            if (posicao.getQuantidadeReservada() < quantidade) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Quantidade reservada insuficiente para cancelar a ordem");
+            }
+            posicao.liberarReserva(quantidade);
+        }
     }
 
     private void reservarSaldo(Usuario investidor, BigDecimal valor) {

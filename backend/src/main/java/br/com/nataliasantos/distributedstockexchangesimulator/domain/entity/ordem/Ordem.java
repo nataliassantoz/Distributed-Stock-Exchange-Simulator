@@ -67,6 +67,11 @@ public class Ordem {
         this.dataHora = Instant.now();
     }
 
+    public void cancelar() {
+        status = StatusOrdem.CANCELADA;
+        reservaAtiva = false;
+    }
+
     public void ativarReserva() {
         reservaAtiva = true;
     }

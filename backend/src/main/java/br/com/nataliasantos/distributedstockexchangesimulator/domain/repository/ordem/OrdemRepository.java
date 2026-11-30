@@ -8,8 +8,15 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface OrdemRepository extends JpaRepository<Ordem, Long> {
+    @Query("""
+            select ordem.ativo.id from Ordem ordem
+            where ordem.id = :id and ordem.investidor.id = :investidorId
+            """)
+    Optional<Long> buscarAtivoDaOrdem(@Param("id") Long id, @Param("investidorId") Long investidorId);
+
     @Query("""
             select ordem from Ordem ordem
             where ordem.ativo.id = :ativoId
