@@ -36,6 +36,10 @@ public class Posicao {
         return quantidade - quantidadeReservada;
     }
 
+    public void liberarReserva(int unidades) {
+        quantidadeReservada -= unidades;
+    }
+
     public void reservar(int unidades) {
         quantidadeReservada += unidades;
     }

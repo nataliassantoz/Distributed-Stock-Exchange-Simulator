@@ -289,3 +289,17 @@ o JSON para `/ordens`. Com saldo zero, a compra deve retornar `409`. Sem
 posição no ativo, a venda também deve retornar `409`. Com recursos
 suficientes, confira a ordem pendente e a reserva no banco. Execute
 `mvn test` para rodar os testes automatizados.
+
+## Cancelamento de ordens — BOOK-003
+
+Envie `DELETE /ordens/{id}` com a sessão do investidor que registrou a ordem
+e um token CSRF válido. A API retorna `200` com a ordem em `dados` e
+status `CANCELADA`. Repetir a requisição retorna a mesma ordem sem liberar
+a reserva novamente. Uma ordem inexistente ou de outro investidor retorna
+`404`. Uma ordem fora do estado aberto retorna `409`, salvo se já estiver
+cancelada.
+
+O cancelamento libera a reserva correspondente à quantidade restante e
+preserva a ordem no histórico. Consulte `GET /api/ativos/{ativoId}/livro-ofertas`
+para verificar que a oferta cancelada saiu do livro e que as demais mantiveram
+a ordem relativa.

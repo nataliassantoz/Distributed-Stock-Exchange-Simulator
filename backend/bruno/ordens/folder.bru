@@ -8,7 +8,7 @@ auth {
 }
 
 script:pre-request {
-  if (req.getMethod() === "POST") {
+  if (["POST", "DELETE"].includes(req.getMethod())) {
     const resposta = await bru.runRequest("ordens/04 - Renovar CSRF apos login");
     const csrf = resposta.data?.dados;
     if (resposta.status !== 200 || !csrf?.headerName || !csrf?.token) {

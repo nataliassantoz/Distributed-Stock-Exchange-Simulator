@@ -41,3 +41,11 @@ O primeiro item de cada fila tem o melhor preço de seu lado.
 
 Veja o [cenário de ordenação com cinco envios](../../../docs/04-trading/order-book.md#validação-manual-pela-api)
 para verificar também o desempate por chegada.
+
+## Cancelar uma ordem — BOOK-003
+
+Depois de registrar uma compra, execute **Cancelar ordem** com a mesma sessão.
+A requisição usa `ordemCompraId` e renova o CSRF automaticamente. Os testes
+esperam HTTP `200` e status `CANCELADA`, inclusive ao repetir a requisição.
+Execute **Consultar livro de ofertas** novamente para conferir que o ID saiu
+de `dados.compras` e que as demais ofertas continuam no livro.

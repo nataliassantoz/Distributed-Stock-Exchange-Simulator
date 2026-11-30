@@ -6,4 +6,6 @@ import org.springframework.http.ResponseEntity;
 
 public interface OrdensService {
     ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> registrar(Long idInvestidor, OrdemDTO.Request.Cadastro request);
+
+    ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> cancelar(Long idInvestidor, Long idOrdem);
 }
