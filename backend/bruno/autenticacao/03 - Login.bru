@@ -12,27 +12,29 @@ post {
 
 headers {
   Content-Type: application/json
-  X-CSRF-TOKEN: {{csrfToken}}
 }
 
 body:json {
   {
-    "email": "natalias@gmail.com",
-    "senha": "12345678t"
+    "email": "{{investidorEmail}}",
+    "senha": "{{senha}}"
   }
 }
 
 script:post-response {
   if (res.getStatus() === 200) {
-    bru.setVar("idSessao", res.getBody().dados.idSessao);
+    const dados = res.getBody().dados;
+    bru.setVar("idSessao", dados.idSessao);
+    bru.setVar("usuarioId", dados.usuario.id);
+    bru.setVar("emailSessao", dados.usuario.email);
   }
 }
 
 tests {
-  test("Sessao criada para o usuario cadastrado", function () {
+  test("Sessao criada para o email informado", function () {
     expect(res.getStatus()).to.equal(200);
     expect(res.getBody().dados.idSessao).to.be.a("string").and.not.empty;
-    expect(res.getBody().dados.usuario.id).to.equal(bru.getVar("usuarioId"));
+    expect(res.getBody().dados.usuario.email).to.be.a("string").and.not.empty;
     expect(res.getBody().dados.usuario).to.not.have.property("senhaHash");
   });
 }

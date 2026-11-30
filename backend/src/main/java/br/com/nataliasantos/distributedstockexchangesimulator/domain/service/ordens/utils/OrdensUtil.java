@@ -2,6 +2,7 @@ package br.com.nataliasantos.distributedstockexchangesimulator.domain.service.or
 
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.ordem.OrdemDTO;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ordem.Ordem;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.orderbook.OrderBook;
 
 public final class OrdensUtil {
     private OrdensUtil() {}
@@ -10,5 +11,10 @@ public final class OrdensUtil {
         return new OrdemDTO.Response.Ordem(ordem.getId(), ordem.getInvestidor().getId(),
                 ordem.getAtivo().getId(), ordem.getTipo(), ordem.getQuantidade(),
                 ordem.getPreco(), ordem.getStatus(), ordem.getDataHora());
+    }
+
+    public static OrderBook.Oferta paraOferta(Ordem ordem) {
+        return new OrderBook.Oferta(ordem.getId(), ordem.getInvestidor().getId(), ordem.getPreco(),
+                ordem.getQuantidade(), ordem.getQuantidadeRestante(), ordem.getSequenciaChegada());
     }
 }

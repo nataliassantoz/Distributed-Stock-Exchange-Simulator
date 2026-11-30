@@ -10,12 +10,6 @@ get {
   auth: none
 }
 
-script:post-response {
-  if (res.getStatus() === 200) {
-    bru.setVar("sessionCsrfToken", res.getBody().dados.token);
-  }
-}
-
 tests {
   test("Token CSRF retornado", function () {
     expect(res.getStatus()).to.equal(200);

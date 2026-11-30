@@ -10,13 +10,13 @@ post {
   auth: none
 }
 
-headers {
-  Content-Type: application/json
-  X-CSRF-TOKEN: {{sessionCsrfToken}}
-}
-
-vars:pre-request {
-  sessionCsrfToken: gqflfrBVcA5Jfg0ISGUv9y5AT7VBRGc_bmucuz6SfgYtuddK4JeBSdEwSDZkST86LUgbzh12YtcgcQUSD179ilunT2AUieB6
+script:pre-request {
+  const resposta = await bru.runRequest("session/06 - Obter CSRF para logout");
+  const csrf = resposta.data?.dados;
+  if (resposta.status !== 200 || !csrf?.headerName || !csrf?.token) {
+    throw new Error("Não foi possível obter o CSRF da sessão atual.");
+  }
+  req.setHeader(csrf.headerName, csrf.token);
 }
 
 tests {

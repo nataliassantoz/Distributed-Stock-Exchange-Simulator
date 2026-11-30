@@ -27,10 +27,17 @@ o nome e o token retornados pela API.
 A requisição **Renovar CSRF apos login** também pode ser executada separadamente
 para diagnóstico. O fluxo de ordens chama essa requisição automaticamente.
 
-Os testes de compra e venda esperam `201` e status `PENDENTE`. Configure o
-investidor no banco de desenvolvimento com pelo menos R$ 125,00 de saldo
-disponível para a compra e 10 ações disponíveis do ativo para a venda.
+Os testes esperam `201`, status `PENDENTE` e comparam a ordem retornada
+com o JSON enviado. Preço e quantidade podem ser alterados no corpo.
+Para os valores iniciais das requisições, configure o investidor com pelo
+menos R$ 125,00 de saldo disponível e 10 ações disponíveis do ativo.
 Com recursos insuficientes, a API retorna `409`. A ausência de sessão
 autenticada retorna `401` quando o CSRF é válido.
 
 Em caso de sucesso, o Bruno salva os IDs em `ordemCompraId` e `ordemVendaId`.
+Abra **Consultar livro de ofertas** para conferir se os IDs aparecem em
+`dados.compras` e `dados.vendas`. Essa consulta usa o cookie da sessão.
+O primeiro item de cada fila tem o melhor preço de seu lado.
+
+Veja o [cenário de ordenação com cinco envios](../../../docs/04-trading/order-book.md#validação-manual-pela-api)
+para verificar também o desempate por chegada.

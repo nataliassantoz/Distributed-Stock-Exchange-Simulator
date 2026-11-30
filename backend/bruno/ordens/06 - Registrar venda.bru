@@ -23,15 +23,6 @@ body:json {
   }
 }
 
-script:pre-request {
-  const resposta = await bru.runRequest("ordens/04 - Renovar CSRF apos login");
-  const csrf = resposta.data?.dados;
-  if (resposta.status !== 200 || !csrf?.headerName || !csrf?.token) {
-    throw new Error("Não foi possível obter o CSRF da sessão atual.");
-  }
-  req.setHeader(csrf.headerName, csrf.token);
-}
-
 script:post-response {
   if (res.getStatus() === 201) {
     bru.setVar("ordemVendaId", res.getBody().dados.id);
@@ -45,13 +36,14 @@ tests {
   });
 
   test("Ordem pendente contém os dados solicitados", function () {
+    const pedido = req.getBody();
     const ordem = res.getBody().dados;
     expect(ordem.id).to.be.a("number").and.above(0);
     expect(ordem.investidor).to.be.a("number").and.above(0);
-    expect(ordem.ativo).to.equal(Number(bru.getEnvVar("ordemAtivoId")));
-    expect(ordem.tipo).to.equal("VENDA");
-    expect(ordem.quantidade).to.equal(10);
-    expect(Number(ordem.preco)).to.equal(12.50);
+    expect(ordem.ativo).to.equal(Number(pedido.ativo));
+    expect(ordem.tipo).to.equal(pedido.tipo);
+    expect(ordem.quantidade).to.equal(Number(pedido.quantidade));
+    expect(Number(ordem.preco)).to.equal(Number(pedido.preco));
     expect(ordem.status).to.equal("PENDENTE");
     expect(ordem.dataHora).to.be.a("string").and.not.empty;
     expect(Number.isNaN(Date.parse(ordem.dataHora))).to.equal(false);

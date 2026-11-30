@@ -51,13 +51,18 @@ public class Ordem {
     @Column(name = "reserva_ativa", nullable = false)
     private boolean reservaAtiva;
 
-    public Ordem(Usuario investidor, Ativo ativo, TipoOrdem tipo, Integer quantidade, BigDecimal preco) {
+    @Column(name = "sequencia_chegada", nullable = false, updatable = false)
+    private long sequenciaChegada;
+
+    public Ordem(Usuario investidor, Ativo ativo, TipoOrdem tipo, Integer quantidade, BigDecimal preco,
+                 long sequenciaChegada) {
         this.investidor = investidor;
         this.ativo = ativo;
         this.tipo = tipo;
         this.quantidade = quantidade;
         this.quantidadeRestante = quantidade;
         this.preco = preco;
+        this.sequenciaChegada = sequenciaChegada;
         this.status = StatusOrdem.PENDENTE;
         this.dataHora = Instant.now();
     }
