@@ -15,6 +15,7 @@ const primeiroNome = computed(() => {
 
 const ativos = computed(() => ordemStore.ativos)
 const loadingAtivos = computed(() => ordemStore.loadingAtivos)
+const erroAtivos = computed(() => ordemStore.erroAtivos)
 
 const ativoAtivo = ref(null)
 
@@ -153,28 +154,28 @@ async function enviarOrdem() {
   formError.value = ''
   if (!validarTudo()) return
 
+  const ativoObj = ativos.value.find((a) => a.ticker === ativoSelecionado.value)
+  if (!ativoObj?.id) {
+    formError.value = 'Não foi possível identificar este ativo no servidor. A ordem não foi enviada.'
+    return
+  }
+
   isSubmitting.value = true
   try {
-    const ativoObj = ativos.value.find((a) => a.ticker === ativoSelecionado.value || a.codigo === ativoSelecionado.value)
-    const ativoId = ativoObj?.id || 1
-
-    const resultado = await ordemStore.enviarOrdem({
-      ativo: ativoId,
-      ticker: ativoSelecionado.value,
+    successData.value = await ordemStore.enviarOrdem({
+      ativo: ativoObj.id,
+      ticker: ativoObj.ticker,
       tipo: tipo.value,
       quantidade: Number(quantidade.value),
       preco: Number(preco.value),
     })
-    successData.value = resultado
     resetarFormulario()
-  } catch (err) {
-    const msg =
-      err?.response?.data?.msgUsuario ||
-      err?.response?.data?.msgTecnica ||
-      err?.response?.data?.message ||
-      ordemStore.error ||
-      'Não foi possível enviar a ordem. Tente novamente.'
-    formError.value = msg
+  } catch {
+    formError.value = ordemStore.error
+    Object.assign(erros.value, ordemStore.errosCampos)
+    if (ordemStore.sessaoExpirada) {
+      setTimeout(() => router.push({ name: 'login' }), 2500)
+    }
   } finally {
     isSubmitting.value = false
   }
@@ -241,15 +242,19 @@ function gerarVariacoes() {
   variacoes.value = result
 }
 
-let tickInterval = null
-onMounted(async () => {
+async function recarregarAtivos() {
   await ordemStore.carregarAtivos()
-  gerarVariacoes()
   if (ativos.value.length > 0) {
     selecionarAtivo(ativos.value[0])
   } else {
     gerarCandlesticks(null)
   }
+}
+
+let tickInterval = null
+onMounted(async () => {
+  gerarVariacoes()
+  await recarregarAtivos()
   tickInterval = setInterval(() => {
     gerarVariacoes()
   }, 3000)
@@ -315,6 +320,11 @@ onUnmounted(() => {
         <div v-if="loadingAtivos" class="ativos-loading">
           <div class="spinner"></div>
           <span>Carregando...</span>
+        </div>
+
+        <div v-else-if="erroAtivos" class="ativos-erro">
+          <span>{{ erroAtivos }}</span>
+          <button type="button" class="btn-retry" @click="recarregarAtivos">Tentar novamente</button>
         </div>
 
         <ul v-else class="ativos-list">
@@ -587,7 +597,7 @@ onUnmounted(() => {
                     @blur="validarCampo('ativo')"
                   >
                     <option value="" disabled>Selecione</option>
-                    <option v-for="ativo in ativos" :key="ativo.id" :value="ativo.ticker">
+                    <option v-for="ativo in ativos" :key="ativo.ticker" :value="ativo.ticker">
                       {{ ativo.ticker }} — {{ ativo.nome.split(' ')[0] }}
                     </option>
                   </select>
@@ -900,6 +910,27 @@ onUnmounted(() => {
   padding: 40px 16px;
   color: var(--text-muted);
   font-size: 0.8rem;
+}
+
+.ativos-erro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 16px;
+  color: #f87171;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.btn-retry {
+  padding: 0;
+  background: none;
+  border: none;
+  color: #22d3ee;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .ativos-list {

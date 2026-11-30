@@ -22,6 +22,7 @@ const formError = ref('')
 
 const ativos = computed(() => ordemStore.ativos)
 const loadingAtivos = computed(() => ordemStore.loadingAtivos)
+const erroAtivos = computed(() => ordemStore.erroAtivos)
 
 const erros = ref({ ativo: '', quantidade: '', preco: '' })
 
@@ -63,28 +64,28 @@ async function enviarOrdem() {
   formError.value = ''
   if (!validarTudo()) return
 
+  const ativoObj = ativos.value.find((a) => a.ticker === ativoSelecionado.value)
+  if (!ativoObj?.id) {
+    formError.value = 'Não foi possível identificar este ativo no servidor. A ordem não foi enviada.'
+    return
+  }
+
   isSubmitting.value = true
   try {
-    const ativoObj = ativos.value.find((a) => a.ticker === ativoSelecionado.value || a.codigo === ativoSelecionado.value)
-    const ativoId = ativoObj?.id || 1
-
-    const resultado = await ordemStore.enviarOrdem({
-      ativo: ativoId,
-      ticker: ativoSelecionado.value,
+    successData.value = await ordemStore.enviarOrdem({
+      ativo: ativoObj.id,
+      ticker: ativoObj.ticker,
       tipo: tipo.value,
       quantidade: Number(quantidade.value),
       preco: Number(preco.value),
     })
-    successData.value = resultado
     resetarFormulario()
-  } catch (err) {
-    const msg =
-      err?.response?.data?.msgUsuario ||
-      err?.response?.data?.msgTecnica ||
-      err?.response?.data?.message ||
-      ordemStore.error ||
-      'Não foi possível enviar a ordem. Verifique sua conexão e tente novamente.'
-    formError.value = msg
+  } catch {
+    formError.value = ordemStore.error
+    Object.assign(erros.value, ordemStore.errosCampos)
+    if (ordemStore.sessaoExpirada) {
+      setTimeout(() => router.push({ name: 'login' }), 2500)
+    }
   } finally {
     isSubmitting.value = false
   }
@@ -311,7 +312,7 @@ onMounted(() => {
                       <option value="" disabled>Selecione o ativo</option>
                       <option
                         v-for="ativo in ativos"
-                        :key="ativo.id"
+                        :key="ativo.ticker"
                         :value="ativo.ticker"
                       >
                         {{ ativo.ticker }} — {{ ativo.nome }}
@@ -324,6 +325,10 @@ onMounted(() => {
                   <transition name="fade-error">
                     <span v-if="erros.ativo" class="field-error">{{ erros.ativo }}</span>
                   </transition>
+                  <span v-if="erroAtivos && !loadingAtivos" class="field-error">
+                    {{ erroAtivos }}
+                    <button type="button" class="btn-retry" @click="ordemStore.carregarAtivos()">Tentar novamente</button>
+                  </span>
 
                   
                   <transition name="fade-slide">
@@ -875,6 +880,17 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.btn-retry {
+  margin-left: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #22d3ee;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 

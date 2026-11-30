@@ -1,25 +1,42 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import ordemService from '@/services/ordemService'
+import { useAuthStore } from '@/stores/authStore'
 
 export const useOrdemStore = defineStore('ordem', () => {
   const ativos = ref([])
   const ultimaOrdem = ref(null)
   const loading = ref(false)
   const loadingAtivos = ref(false)
+  const erroAtivos = ref(null)
   const error = ref(null)
+  const errosCampos = ref({})
+  const sessaoExpirada = ref(false)
+
+  function tratarSessaoExpirada(info) {
+    if (!info.sessaoExpirada) return
+    sessaoExpirada.value = true
+    useAuthStore().logout()
+  }
 
   /**
    * Carrega a lista de ativos disponíveis para negociação.
    */
   async function carregarAtivos() {
     loadingAtivos.value = true
-    error.value = null
+    erroAtivos.value = null
     try {
-      const data = await ordemService.listarAtivos()
-      ativos.value = Array.isArray(data) ? data : []
+      ativos.value = await ordemService.listarAtivos()
+      if (ativos.value.length === 0) {
+        erroAtivos.value = 'Nenhum ativo disponível para negociação no momento.'
+      }
     } catch (err) {
-      error.value = 'Não foi possível carregar os ativos disponíveis.'
+      ativos.value = []
+      const info = ordemService.interpretarErro(err)
+      tratarSessaoExpirada(info)
+      erroAtivos.value = info.sessaoExpirada
+        ? info.mensagem
+        : 'Não foi possível carregar os ativos. Verifique se o servidor está disponível.'
       console.error('[OrdemStore] Erro ao carregar ativos:', err?.message)
     } finally {
       loadingAtivos.value = false
@@ -32,19 +49,16 @@ export const useOrdemStore = defineStore('ordem', () => {
    */
   async function enviarOrdem(payload) {
     loading.value = true
-    error.value = null
-    ultimaOrdem.value = null
+    limparUltimaOrdem()
     try {
       const resultado = await ordemService.enviarOrdem(payload)
       ultimaOrdem.value = resultado
       return resultado
     } catch (err) {
-      const msg =
-        err.response?.data?.msgUsuario ||
-        err.response?.data?.msgTecnica ||
-        err.response?.data?.message ||
-        'Não foi possível enviar a ordem. Tente novamente.'
-      error.value = msg
+      const info = ordemService.interpretarErro(err)
+      error.value = info.mensagem
+      errosCampos.value = info.errosCampos
+      tratarSessaoExpirada(info)
       console.error('[OrdemStore] Erro ao enviar ordem:', err?.message)
       throw err
     } finally {
@@ -55,6 +69,8 @@ export const useOrdemStore = defineStore('ordem', () => {
   function limparUltimaOrdem() {
     ultimaOrdem.value = null
     error.value = null
+    errosCampos.value = {}
+    sessaoExpirada.value = false
   }
 
   return {
@@ -62,7 +78,10 @@ export const useOrdemStore = defineStore('ordem', () => {
     ultimaOrdem,
     loading,
     loadingAtivos,
+    erroAtivos,
     error,
+    errosCampos,
+    sessaoExpirada,
     carregarAtivos,
     enviarOrdem,
     limparUltimaOrdem,
