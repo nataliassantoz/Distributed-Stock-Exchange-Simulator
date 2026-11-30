@@ -1,0 +1,89 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import ordemService from '@/services/ordemService'
+import { useAuthStore } from '@/stores/authStore'
+
+export const useOrdemStore = defineStore('ordem', () => {
+  const ativos = ref([])
+  const ultimaOrdem = ref(null)
+  const loading = ref(false)
+  const loadingAtivos = ref(false)
+  const erroAtivos = ref(null)
+  const error = ref(null)
+  const errosCampos = ref({})
+  const sessaoExpirada = ref(false)
+
+  function tratarSessaoExpirada(info) {
+    if (!info.sessaoExpirada) return
+    sessaoExpirada.value = true
+    useAuthStore().logout()
+  }
+
+  /**
+   * Carrega a lista de ativos disponíveis para negociação.
+   */
+  async function carregarAtivos() {
+    loadingAtivos.value = true
+    erroAtivos.value = null
+    try {
+      ativos.value = await ordemService.listarAtivos()
+      if (ativos.value.length === 0) {
+        erroAtivos.value = 'Nenhum ativo disponível para negociação no momento.'
+      }
+    } catch (err) {
+      ativos.value = []
+      const info = ordemService.interpretarErro(err)
+      tratarSessaoExpirada(info)
+      erroAtivos.value = info.sessaoExpirada
+        ? info.mensagem
+        : 'Não foi possível carregar os ativos. Verifique se o servidor está disponível.'
+      console.error('[OrdemStore] Erro ao carregar ativos:', err?.message)
+    } finally {
+      loadingAtivos.value = false
+    }
+  }
+
+  /**
+   * Envia uma ordem de compra ou venda.
+   * @param {{ ativo: number|string, ticker?: string, tipo: 'COMPRA'|'VENDA', quantidade: number, preco: number }} payload
+   */
+  async function enviarOrdem(payload) {
+    loading.value = true
+    limparUltimaOrdem()
+    try {
+      const resultado = await ordemService.enviarOrdem(payload)
+      ultimaOrdem.value = resultado
+      return resultado
+    } catch (err) {
+      const info = ordemService.interpretarErro(err)
+      error.value = info.mensagem
+      errosCampos.value = info.errosCampos
+      tratarSessaoExpirada(info)
+      console.error('[OrdemStore] Erro ao enviar ordem:', err?.message)
+      throw err
+    } finally {
+      loading.value = false
+    }
+  }
+
+  function limparUltimaOrdem() {
+    ultimaOrdem.value = null
+    error.value = null
+    errosCampos.value = {}
+    sessaoExpirada.value = false
+  }
+
+  return {
+    ativos,
+    ultimaOrdem,
+    loading,
+    loadingAtivos,
+    erroAtivos,
+    error,
+    errosCampos,
+    sessaoExpirada,
+    carregarAtivos,
+    enviarOrdem,
+    limparUltimaOrdem,
+  }
+})

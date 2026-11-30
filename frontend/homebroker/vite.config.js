@@ -5,6 +5,15 @@ import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import tailwindcss from '@tailwindcss/vite'
 
+const BACKEND_URL = 'http://127.0.0.1:8080'
+
+const proxyCompartilhado = {
+  target: BACKEND_URL,
+  changeOrigin: true,
+  secure: false,
+  bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -20,10 +29,12 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8080',
+        target: BACKEND_URL,
         changeOrigin: true,
         secure: false,
       },
+      '/ordens': proxyCompartilhado,
+      '/mercado': proxyCompartilhado,
     },
   },
 })
