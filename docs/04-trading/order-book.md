@@ -34,10 +34,9 @@ atribui ao admitir a ordem validada, na seção serializada daquele ativo.
 Assim, em um empate de preço, a prioridade segue a ordem de admissão
 definida pelo servidor, inclusive para requisições simultâneas.
 
-O backend de ORDER-001 já grava preço, quantidade restante, data e reserva,
-mas ainda precisa persistir a sequência. Na migração, atribuir as sequências
-por ativo aos registros já existentes na ordem de `criada_em ASC, id ASC` e
-iniciar o contador de cada ativo acima da maior sequência atribuída. Ordens
+A migração V4 atribui sequências por ativo aos registros existentes na
+ordem de `criada_em ASC, id ASC`. O contador de cada ativo guarda a maior
+sequência atribuída, e a próxima admissão usa o valor seguinte. Ordens
 legadas sem reserva permanecem no histórico. A regra de elegibilidade
 impede sua entrada automática no livro.
 
@@ -62,10 +61,11 @@ impede sua entrada automática no livro.
 
 Filtrar por ativo e lado e aplicar os mesmos critérios de elegibilidade
 e ordenação em todas as consultas. A primeira ordem de compra fornece o
-*best bid* e a primeira ordem de venda fornece o *best ask*. Um lado sem
-ordens elegíveis retorna ausência de oferta. Esses preços representam
-ordens abertas. O preço atual do ativo continua seguindo a última negociação
-ou o preço inicial.
+*best bid* e a primeira ordem de venda fornece o *best ask*. Na resposta de
+`GET /api/ativos/{ativoId}/livro-ofertas`, esses preços aparecem em
+`dados.bestBid` e `dados.bestAsk`. Um lado sem ordens elegíveis retorna
+`null` no campo correspondente. O preço atual do ativo continua seguindo
+a última negociação ou o preço inicial.
 
 Para obter as duas pontas numa única visão do mercado, ler ambos os lados
 no mesmo snapshot. O Matching Engine deve ler suas candidatas sob o bloqueio
@@ -91,7 +91,40 @@ preço da ordem que já estava no livro.
   reproduzem a fila e a prioridade. Consultar o livro ou reconstruir uma
   futura projeção em memória dispensa qualquer nova reserva.
 
-## Validação manual
+## Validação manual pela API
+
+1. Inicie a aplicação e o banco conforme o [README do backend](../../backend/README.md).
+2. No Bruno, abra `backend/bruno`, selecione o ambiente **Local** e
+   autentique um investidor de teste na pasta **autenticacao**. Configure
+   `investidorEmail` e `senha` com os dados escolhidos. Para uma conta nova,
+   execute **Cadastrar usuario** antes de **Login**. Mantenha os cookies habilitados. A coleção obtém o
+   CSRF da sessão automaticamente. Configure `ordemAtivoId` com o ID de um
+   ativo de teste sem ofertas anteriores. Veja como preparar saldo e
+   posição no [roteiro de ordens](../../backend/bruno/ordens/README.md).
+3. Execute **Consultar livro de ofertas** na pasta **ordens**. A rota
+   `GET /api/ativos/{ativoId}/livro-ofertas` deve retornar HTTP 200 e as listas
+   `dados.compras` e `dados.vendas` vazias.
+4. Use **Registrar compra** e **Registrar venda**. Ajuste o preço e a
+   quantidade nas requisições para seguir o cenário abaixo, na ordem
+   indicada. Use pelo menos R$ 301,00 de saldo e duas ações disponíveis.
+5. Consulte o livro novamente e compare os IDs dos registros retornados
+   pelos POSTs. A compra C deve aparecer antes de A e B. A venda E deve
+   aparecer antes de D. Consulte outro ativo e confira que os cinco IDs
+   aparecem somente no livro original.
+
+| Envio | Lado | Quantidade | Preço |
+| --- | --- | ---: | ---: |
+| A | Compra | 1 | 100,00 |
+| B | Compra | 1 | 100,00 |
+| C | Compra | 1 | 101,00 |
+| D | Venda | 1 | 105,00 |
+| E | Venda | 1 | 104,00 |
+
+Cada item retorna `id`, `preco` e `quantidadeRestante`. Neste cenário,
+a melhor compra é 101,00 e a melhor venda é 104,00. A consulta responde
+HTTP 401 sem sessão e HTTP 404 para um ativo inexistente.
+
+## Validação das regras com dados fictícios
 
 Com o PostgreSQL de desenvolvimento em execução, abra o console a partir
 de `backend/`:
@@ -149,8 +182,9 @@ SELECT * FROM fila ORDER BY tipo, posicao;
 Na revisão dos fluxos, simule também dois envios simultâneos de mesmo preço
 para o mesmo ativo. A primeira admissão confirmada deve ter a menor sequência.
 Se uma transação falhar, sua ordem e sua reserva devem ficar ausentes.
-Esses cenários verificam o contrato de escrita quando a integração do livro
-for implementada. O SQL acima verifica a consulta e a prioridade.
+Para conferir a sequência, consulte `sequencia_chegada` na tabela `ordem`
+pelos IDs retornados. O SQL acima permite revisar os filtros e a prioridade
+com dados isolados.
 
 Os seis casos da tabela foram executados no PostgreSQL 17 e retornaram
 as filas e quantidades esperadas.
