@@ -49,7 +49,7 @@ consultar a sessão atual e listar os investidores conectados ao mercado.
 
 ## Registro de ordens
 
-A pasta [`ordens`](ordens/README.md) contém um fluxo independente de cadastro,
-login, registro de compra/venda e validações de erros, CSRF e autenticação.
-Configure `ordemAtivoId` no ambiente **Local** com um ativo existente e execute
-somente essa pasta na ordem de 01 a 16. O fluxo encerra a sessão ao finalizar.
+A pasta [`ordens`](ordens/README.md) usa a sessão autenticada no Bruno.
+Configure `ordemAtivoId` no ambiente **Local** com um ativo existente. As
+requisições de compra e venda buscam o CSRF da sessão automaticamente antes
+de enviar a ordem.

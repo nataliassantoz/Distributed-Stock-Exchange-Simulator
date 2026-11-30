@@ -48,6 +48,9 @@ public class Ordem {
     @Column(name = "criada_em", nullable = false)
     private Instant dataHora;
 
+    @Column(name = "reserva_ativa", nullable = false)
+    private boolean reservaAtiva;
+
     public Ordem(Usuario investidor, Ativo ativo, TipoOrdem tipo, Integer quantidade, BigDecimal preco) {
         this.investidor = investidor;
         this.ativo = ativo;
@@ -57,5 +60,9 @@ public class Ordem {
         this.preco = preco;
         this.status = StatusOrdem.PENDENTE;
         this.dataHora = Instant.now();
+    }
+
+    public void ativarReserva() {
+        reservaAtiva = true;
     }
 }

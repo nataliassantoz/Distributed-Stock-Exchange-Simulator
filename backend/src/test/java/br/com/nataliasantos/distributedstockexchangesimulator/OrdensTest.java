@@ -8,10 +8,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -23,6 +30,7 @@ class OrdensTest {
     @LocalServerPort int port;
     @Autowired AtivoRepository ativos;
     @Autowired OrdemRepository ordens;
+    @Autowired JdbcTemplate jdbc;
 
     @Test
     void registraCompraEVendaComInvestidorDaSessao() throws Exception {
@@ -30,6 +38,17 @@ class OrdensTest {
         try (var client = new HttpTestUtil(port)) {
             long investidor = entrar(client);
             var token = csrf(client);
+            long antes = ordens.count();
+            assertEquals(409, client.enviar("POST", "/ordens",
+                    pedido(ativo.getId(), "COMPRA", 10, "12.50"), token).statusCode());
+            assertEquals(409, client.enviar("POST", "/ordens",
+                    pedido(ativo.getId(), "VENDA", 10, "12.50"), token).statusCode());
+            assertEquals(antes, ordens.count());
+
+            jdbc.update("update usuario set saldo_caixa = 125.00 where id = ?", investidor);
+            jdbc.update("insert into posicao (usuario_id, ativo_id, quantidade) values (?, ?, 10)",
+                    investidor, ativo.getId());
+
             for (var tipo : new String[]{"COMPRA", "VENDA"}) {
                 var response = client.enviar("POST", "/ordens", Map.of(
                         "ativo", ativo.getId(), "tipo", tipo, "quantidade", 10, "preco", "12.50",
@@ -39,8 +58,52 @@ class OrdensTest {
                 assertEquals(investidor, dados.get("investidor").asLong());
                 assertEquals("PENDENTE", dados.get("status").asString());
                 validarPersistencia(dados.get("id").asLong(), tipo);
+                assertEquals(409, client.enviar("POST", "/ordens",
+                        pedido(ativo.getId(), tipo, 1, "12.50"), token).statusCode());
             }
+            assertEquals(antes + 2, ordens.count());
+            assertEquals(new BigDecimal("125.00"), jdbc.queryForObject(
+                    "select saldo_caixa from usuario where id = ?", BigDecimal.class, investidor));
+            assertEquals(new BigDecimal("125.00"), jdbc.queryForObject(
+                    "select saldo_reservado from usuario where id = ?", BigDecimal.class, investidor));
+            assertEquals(10, jdbc.queryForObject(
+                    "select quantidade from posicao where usuario_id = ? and ativo_id = ?",
+                    Integer.class, investidor, ativo.getId()));
+            assertEquals(10, jdbc.queryForObject(
+                    "select quantidade_reservada from posicao where usuario_id = ? and ativo_id = ?",
+                    Integer.class, investidor, ativo.getId()));
             assertEquals(new BigDecimal("20.00"), ativos.findById(ativo.getId()).orElseThrow().getPrecoAtual());
+        }
+    }
+
+    @Test
+    void ordensConcorrentesNaoComprometemOsMesmosRecursos() throws Exception {
+        var ativo = criarAtivo();
+        try (var client = new HttpTestUtil(port); var executor = Executors.newFixedThreadPool(2)) {
+            long investidor = entrar(client);
+            var token = csrf(client);
+            jdbc.update("update usuario set saldo_caixa = 125.00 where id = ?", investidor);
+            jdbc.update("insert into posicao (usuario_id, ativo_id, quantidade) values (?, ?, 10)",
+                    investidor, ativo.getId());
+
+            for (var tipo : new String[]{"COMPRA", "VENDA"}) {
+                var pedido = pedido(ativo.getId(), tipo, 10, "12.50");
+                var largada = new CountDownLatch(2);
+                Callable<Integer> enviar = () -> {
+                    largada.countDown();
+                    assertTrue(largada.await(5, TimeUnit.SECONDS));
+                    return client.enviar("POST", "/ordens", pedido, token).statusCode();
+                };
+                var primeira = executor.submit(enviar);
+                var segunda = executor.submit(enviar);
+                var status = Stream.of(primeira.get(15, TimeUnit.SECONDS),
+                        segunda.get(15, TimeUnit.SECONDS)).sorted().toList();
+                assertEquals(List.of(201, 409), status, tipo);
+            }
+
+            assertEquals(2, jdbc.queryForObject(
+                    "select count(*) from ordem where usuario_id = ? and reserva_ativa",
+                    Integer.class, investidor));
         }
     }
 
@@ -81,6 +144,7 @@ class OrdensTest {
     private void validarPersistencia(Long id, String tipo) {
         var persistida = ordens.findById(id).orElseThrow();
         assertEquals(tipo, persistida.getTipo().name());
+        assertTrue(persistida.isReservaAtiva());
         assertEquals("PENDENTE", persistida.getStatus().name());
         assertEquals(10, persistida.getQuantidade());
         assertEquals(10, persistida.getQuantidadeRestante());

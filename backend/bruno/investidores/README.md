@@ -24,3 +24,8 @@ cookies separados e repita a listagem: ambos devem aparecer. Faça logout do out
 cliente e consulte novamente: ele deve desaparecer se não possuir outra sessão
 válida. Duas sessões do mesmo investidor devem resultar em um único item, com
 `quantidadeSessoes` igual a 2.
+
+Após o login, execute **Consultar ativos da carteira** diretamente para consultar
+`GET /mercado/investidores/me/ativos` com o cookie da sessão. A resposta contém
+o código, o nome, o preço atual de mercado e a quantidade de cada posição
+positiva. Uma carteira sem posições positivas retorna `dados: []`.

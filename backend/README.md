@@ -272,16 +272,20 @@ em `dados`, no envelope `ApiResult`. Dados inválidos retornam `400`, ativo
 inexistente `404`, ausência de autenticação com CSRF válido `401` e CSRF
 inválido/ausente `403`.
 
-Esta etapa registra solicitações: não valida disponibilidade nem reserva dinheiro
-ou ações, não executa matching e não altera carteira, saldo ou preço do ativo.
-`PENDENTE` indica uma solicitação persistida, não uma garantia de recursos para
-execução. Validação financeira e reservas precisam ser implementadas antes de
-habilitar o processamento de negociações. Quantidade original e restante são
-inicialmente iguais; a prioridade futura pode desempatar `criada_em` pelo `id`.
-Reenvios criam ordens independentes; não há chave de idempotência nesta etapa.
+A compra exige saldo disponível (`saldo_caixa - saldo_reservado`) suficiente
+para quantidade × preço limite. A venda exige que a posição do investidor tenha
+unidades disponíveis (`quantidade - quantidade_reservada`) suficientes. Se
+faltarem recursos, a API retorna `409` sem registrar a ordem.
 
-Validação manual: autentique-se conforme o fluxo acima, obtenha CSRF novamente
-após o login e envie o JSON para `/ordens`. Repita com `VENDA`: ambas devem
-retornar IDs distintos e status `PENDENTE`. Consulte a tabela `ordem` para conferir
-a persistência. Quantidade zero, preço negativo e tipo inválido devem retornar
-`400` sem criar registros. Execute `./mvnw test` para os testes automatizados.
+A API usa bloqueios de escrita no banco para validar e reservar recursos na
+mesma transação que persiste a ordem. O `201` confirma o registro como
+`PENDENTE` e a reserva dos recursos. A execução das negociações fica para
+uma etapa futura. O registro mantém os totais de caixa e de ações na carteira
+e o preço atual do ativo. Ordens anteriores à implementação mantêm
+`reserva_ativa = false`.
+
+Para testar, autentique-se, obtenha um novo token CSRF após o login e envie
+o JSON para `/ordens`. Com saldo zero, a compra deve retornar `409`. Sem
+posição no ativo, a venda também deve retornar `409`. Com recursos
+suficientes, confira a ordem pendente e a reserva no banco. Execute
+`mvn test` para rodar os testes automatizados.

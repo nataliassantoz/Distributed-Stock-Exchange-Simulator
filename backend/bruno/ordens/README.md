@@ -18,44 +18,19 @@ INSERT INTO ativo (ticker, nome, preco_inicial, preco_atual, quantidade_total)
 VALUES ('ORD17', 'Ativo de teste', 20.00, 20.00, 1000);
 ```
 
-Consulte novamente o ID e configure `ordemAtivoId`. O caso de ativo inexistente
-usa `2147483647`: esse ID não deve existir no banco de teste.
+Após o login na pasta **autenticacao**, mantenha o envio automático de
+cookies habilitado e use o mesmo `baseUrl` para as ordens. Abra **Registrar
+compra** ou **Registrar venda** e clique em **Send**. Cada requisição consulta
+`GET /api/auth/csrf` com o cookie da sessão atual e preenche o cabeçalho com
+o nome e o token retornados pela API.
 
-Execute somente esta pasta, na ordem de 01 a 16. Não é necessário fazer login
-antes: o fluxo cadastra um investidor com email aleatório e autentica esse usuário.
-Ele renova o CSRF após o login e salva `ordemCompraId` e `ordemVendaId` para consulta.
-As demais variáveis de execução usam o prefixo `ordens`.
+A requisição **Renovar CSRF apos login** também pode ser executada separadamente
+para diagnóstico. O fluxo de ordens chama essa requisição automaticamente.
 
-| Requisições | Resultado esperado |
-| --- | --- |
-| 01–04: CSRF, cadastro, login e novo CSRF | Autenticação e preparação |
-| 05–06: compra e venda | 201, IDs distintos, investidor da sessão, status PENDENTE |
-| 07–10: quantidade zero/fracionária e preço negativo/com três casas | 400, mensagem de validação por campo |
-| 11: tipo inválido | 400 |
-| 12: ativo inexistente | 404 |
-| 13: ordem sem CSRF | 403 |
-| 14–15: logout e CSRF anônimo | 200 |
-| 16: ordem sem autenticação, com CSRF válido | 401 |
+Os testes de compra e venda esperam `201` e status `PENDENTE`. Configure o
+investidor no banco de desenvolvimento com pelo menos R$ 125,00 de saldo
+disponível para a compra e 10 ações disponíveis do ativo para a venda.
+Com recursos insuficientes, a API retorna `409`. A ausência de sessão
+autenticada retorna `401` quando o CSRF é válido.
 
-Cada execução cria um usuário, uma carteira e duas ordens no banco. Use um banco
-de desenvolvimento/testes. O fluxo termina sem sessão autenticada. Para repetir,
-comece pela requisição 01. Os erros esperados contam como testes aprovados.
-
-Com a CLI do Bruno instalada, execute de `backend/bruno`:
-
-```bash
-bru run ordens --env Local
-```
-
-Para comprovar persistência, substitua os IDs abaixo pelos salvos nas variáveis:
-
-```sql
-SELECT id, usuario_id, ativo_id, tipo, quantidade_original, quantidade_restante,
-       preco_limite, status, criada_em
-FROM ordem
-WHERE id IN (<ordemCompraId>, <ordemVendaId>);
-```
-
-As duas ordens devem estar `PENDENTE`, com quantidades original e restante iguais
-a 10. Os testes HTTP verificam as respostas; a consulta SQL confirma a persistência.
-Nesta etapa não há reservas, matching ou alteração de saldo/carteira.
+Em caso de sucesso, o Bruno salva os IDs em `ordemCompraId` e `ordemVendaId`.

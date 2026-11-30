@@ -8,4 +8,6 @@ import java.util.List;
 
 public interface InvestidoresService {
     ResponseEntity<ApiResult<List<InvestidorDTO.Response.Investidor>>> consultar();
+
+    ResponseEntity<ApiResult<List<InvestidorDTO.Response.Ativo>>> consultarAtivos(String idSessao, Long idUsuario);
 }
