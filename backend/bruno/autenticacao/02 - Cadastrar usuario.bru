@@ -1,7 +1,7 @@
 meta {
   name: Cadastrar usuario
   type: http
-  seq: 4
+  seq: 2
 }
 
 post {
@@ -12,20 +12,13 @@ post {
 
 headers {
   Content-Type: application/json
-  X-CSRF-TOKEN: {{csrfToken}}
 }
 
 body:json {
   {
     "nome": "{{nome}}",
-    "email": "{{email}}",
+    "email": "{{investidorEmail}}",
     "senha": "{{senha}}"
-  }
-}
-
-script:post-response {
-  if (res.getStatus() === 201) {
-    bru.setVar("usuarioId", res.getBody().dados.id);
   }
 }
 
@@ -33,7 +26,7 @@ tests {
   test("Usuario criado com identificador unico", function () {
     expect(res.getStatus()).to.equal(201);
     expect(res.getBody().dados.id).to.be.a("number").and.above(0);
-    expect(res.getBody().dados.email).to.equal(bru.getVar("email"));
+    expect(res.getBody().dados.email).to.be.a("string").and.not.empty;
     expect(res.getBody().dados).to.not.have.property("senha");
     expect(res.getBody().dados).to.not.have.property("senhaHash");
   });

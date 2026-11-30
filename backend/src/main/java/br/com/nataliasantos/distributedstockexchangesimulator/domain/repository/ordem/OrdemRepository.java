@@ -1,6 +1,25 @@
 package br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.ordem;
 
+import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.StatusOrdem;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.TipoOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ordem.Ordem;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
-public interface OrdemRepository extends JpaRepository<Ordem, Long> {}
+import java.util.List;
+
+public interface OrdemRepository extends JpaRepository<Ordem, Long> {
+    @Query("""
+            select ordem from Ordem ordem
+            where ordem.ativo.id = :ativoId
+              and ordem.status = :status
+              and ordem.quantidadeRestante > 0
+              and ordem.reservaAtiva = true
+            order by ordem.tipo,
+                     case when ordem.tipo = :compra then -ordem.preco else ordem.preco end,
+                     ordem.sequenciaChegada
+            """)
+    List<Ordem> buscarOfertas(@Param("ativoId") Long ativoId, @Param("status") StatusOrdem status,
+                             @Param("compra") TipoOrdem compra);
+}

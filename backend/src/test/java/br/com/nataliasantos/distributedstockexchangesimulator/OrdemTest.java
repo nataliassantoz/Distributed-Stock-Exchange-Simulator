@@ -18,7 +18,7 @@ class OrdemTest {
         var ativo = new Ativo("TEC3", "TechNova", new BigDecimal("50.00"), 1000);
         var antes = Instant.now();
         for (var tipo : TipoOrdem.values()) {
-            var ordem = new Ordem(usuario, ativo, tipo, 10, new BigDecimal("45.00"));
+            var ordem = new Ordem(usuario, ativo, tipo, 10, new BigDecimal("45.00"), ativo.proximaSequenciaOrdem());
             assertSame(usuario, ordem.getInvestidor());
             assertSame(ativo, ordem.getAtivo());
             assertEquals(StatusOrdem.PENDENTE, ordem.getStatus());

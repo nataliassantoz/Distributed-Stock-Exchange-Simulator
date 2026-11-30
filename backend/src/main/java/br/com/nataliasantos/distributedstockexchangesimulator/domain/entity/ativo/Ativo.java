@@ -34,6 +34,14 @@ public class Ativo {
     @Column(name = "quantidade_total", nullable = false)
     private Integer quantidadeTotal;
 
+    @Setter(AccessLevel.NONE)
+    @Column(name = "ultima_sequencia_ordem", nullable = false)
+    private long ultimaSequenciaOrdem;
+
+    public long proximaSequenciaOrdem() {
+        return ++ultimaSequenciaOrdem;
+    }
+
     public Ativo(String ticker, String nome, BigDecimal precoInicial, Integer quantidadeTotal) {
         this.ticker = ticker;
         this.nome = nome;

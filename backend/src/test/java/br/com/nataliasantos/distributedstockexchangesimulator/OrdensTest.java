@@ -137,6 +137,110 @@ class OrdensTest {
         }
     }
 
+    @Test
+    void consultaOfertasDoAtivoPorPrecoESequencia() throws Exception {
+        var ativo = criarAtivo().getId();
+        var outroAtivo = criarAtivo().getId();
+        try (var client = new HttpTestUtil(port)) {
+            long investidor = entrar(client);
+            var token = csrf(client);
+            jdbc.update("update usuario set saldo_caixa = 2000.00 where id = ?", investidor);
+            jdbc.update("insert into posicao (usuario_id, ativo_id, quantidade) values (?, ?, 10)",
+                    investidor, ativo);
+
+            var vazio = consultarLivro(client, ativo);
+            assertEquals(List.of(), ids(vazio.get("compras")));
+            assertEquals(List.of(), ids(vazio.get("vendas")));
+
+            long primeiraCompra = registrar(client, token, ativo, "COMPRA", "100.00");
+            var livro = consultarLivro(client, ativo);
+            assertEquals(List.of(primeiraCompra), ids(livro.get("compras")));
+            assertEquals(List.of(), ids(livro.get("vendas")));
+
+            long segundaCompra = registrar(client, token, ativo, "COMPRA", "100.00");
+            long maiorCompra = registrar(client, token, ativo, "COMPRA", "101.00");
+            long primeiraVenda = registrar(client, token, ativo, "VENDA", "105.00");
+            long menorVenda = registrar(client, token, ativo, "VENDA", "104.00");
+            long segundaVendaNoMesmoPreco = registrar(client, token, ativo, "VENDA", "104.00");
+            long cancelada = registrar(client, token, ativo, "COMPRA", "120.00");
+            long semReserva = registrar(client, token, ativo, "COMPRA", "130.00");
+            long semRestante = registrar(client, token, ativo, "VENDA", "90.00");
+            long outraCompra = registrar(client, token, outroAtivo, "COMPRA", "150.00");
+            jdbc.update("update ordem set status = 'CANCELADA' where id = ?", cancelada);
+            jdbc.update("update ordem set reserva_ativa = false where id = ?", semReserva);
+            jdbc.update("update ordem set quantidade_restante = 0 where id = ?", semRestante);
+            jdbc.update("update ordem set quantidade_restante = 1 where id = ?", primeiraCompra);
+
+            livro = consultarLivro(client, ativo);
+            var compras = livro.get("compras");
+            assertEquals(List.of(maiorCompra, primeiraCompra, segundaCompra), ids(compras));
+            assertEquals(List.of(menorVenda, segundaVendaNoMesmoPreco, primeiraVenda), ids(livro.get("vendas")));
+            assertEquals(1, compras.get(1).get("quantidadeRestante").asInt());
+            assertFalse(compras.get(0).has("investidorId"));
+            assertEquals(List.of(outraCompra), ids(consultarLivro(client, outroAtivo).get("compras")));
+        }
+    }
+
+    @Test
+    void serializaAdmissaoDeInvestidoresDistintosNoMesmoAtivo() throws Exception {
+        var ativo = criarAtivo().getId();
+        try (var a = new HttpTestUtil(port); var b = new HttpTestUtil(port);
+             var executor = Executors.newFixedThreadPool(2)) {
+            jdbc.update("update usuario set saldo_caixa = 100.00 where id in (?, ?)", entrar(a), entrar(b));
+            var tokenA = csrf(a);
+            var tokenB = csrf(b);
+            var largada = new CountDownLatch(2);
+            var primeira = executor.submit(() -> registrarEmParalelo(a, tokenA, ativo, largada));
+            var segunda = executor.submit(() -> registrarEmParalelo(b, tokenB, ativo, largada));
+
+            var idsRegistrados = List.of(primeira.get(15, TimeUnit.SECONDS), segunda.get(15, TimeUnit.SECONDS));
+            var compras = ids(consultarLivro(a, ativo).get("compras"));
+            assertEquals(idsRegistrados.stream().sorted().toList(), compras.stream().sorted().toList());
+            assertEquals(List.of(1L, 2L), compras.stream()
+                    .map(id -> ordens.findById(id).orElseThrow().getSequenciaChegada()).toList());
+        }
+    }
+
+    @Test
+    void validaAcessoEAtivoDaConsultaDoLivro() throws Exception {
+        try (var client = new HttpTestUtil(port)) {
+            assertEquals(401, client.enviar("GET", caminhoLivro(1L), null, null).statusCode());
+            entrar(client);
+            assertEquals(400, client.enviar("GET", caminhoLivro(0L), null, null).statusCode());
+            assertEquals(404, client.enviar("GET", caminhoLivro(Long.MAX_VALUE), null, null).statusCode());
+        }
+    }
+
+    private long registrarEmParalelo(HttpTestUtil client, JsonNode token, Long ativo,
+                                      CountDownLatch largada) throws Exception {
+        largada.countDown();
+        assertTrue(largada.await(5, TimeUnit.SECONDS));
+        return registrar(client, token, ativo, "COMPRA", "50.00");
+    }
+
+    private long registrar(HttpTestUtil client, JsonNode token, Long ativo, String tipo, String preco)
+            throws Exception {
+        var response = client.enviar("POST", "/ordens", pedido(ativo, tipo, 2, preco), token);
+        assertEquals(201, response.statusCode(), response.body());
+        return client.dados(response).get("id").asLong();
+    }
+
+    private JsonNode consultarLivro(HttpTestUtil client, Long ativo) throws Exception {
+        var response = client.enviar("GET", caminhoLivro(ativo), null, null);
+        assertEquals(200, response.statusCode(), response.body());
+        var livro = client.dados(response);
+        assertEquals(ativo, livro.get("ativo").asLong());
+        return livro;
+    }
+
+    private String caminhoLivro(Long ativo) {
+        return "/api/ativos/" + ativo + "/livro-ofertas";
+    }
+
+    private List<Long> ids(JsonNode ofertas) {
+        return ofertas.valueStream().map(oferta -> oferta.get("id").asLong()).toList();
+    }
+
     private Ativo criarAtivo() {
         return ativos.saveAndFlush(new Ativo(UUID.randomUUID().toString().substring(0, 12), "Ativo", new BigDecimal("20.00"), 1000));
     }

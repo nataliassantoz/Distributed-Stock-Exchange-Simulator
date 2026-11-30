@@ -34,13 +34,13 @@ public class OrdensServiceImpl implements OrdensService {
     @Transactional
     public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> registrar(Long idInvestidor, OrdemDTO.Request.Cadastro request) {
 
+        var ativo = ativoRepository.buscarParaAtualizacao(request.ativo())
+                .orElseThrow(() ->
+                        new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
+
         var investidor = usuarioRepository.buscarParaAtualizacao(idInvestidor)
                 .orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Investidor não encontrado"));
-
-        var ativo = ativoRepository.findById(request.ativo())
-                .orElseThrow(() ->
-                        new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
 
         int quantidade = request.quantidade().intValueExact();
 
@@ -50,12 +50,13 @@ public class OrdensServiceImpl implements OrdensService {
             reservarAtivo(investidor.getId(), ativo.getId(), quantidade);
         }
 
-        var ordem = new Ordem(investidor, ativo, request.tipo(), quantidade, request.preco());
+        var ordem = new Ordem(investidor, ativo, request.tipo(), quantidade, request.preco(),
+                ativo.proximaSequenciaOrdem());
         ordem.ativarReserva();
         return resultUtil.resultSucesso(HttpStatus.CREATED, OrdensUtil.paraResponse(ordemRepository.save(ordem)));
     }
 
-    public void reservarSaldo(Usuario investidor, BigDecimal valor) {
+    private void reservarSaldo(Usuario investidor, BigDecimal valor) {
         var saldoDisponivel = investidor.getSaldoCaixa().subtract(investidor.getSaldoReservado());
         if (saldoDisponivel.compareTo(valor) < 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Saldo disponível insuficiente para a compra");
@@ -63,7 +64,7 @@ public class OrdensServiceImpl implements OrdensService {
         investidor.setSaldoReservado(investidor.getSaldoReservado().add(valor));
     }
 
-    public void reservarAtivo(Long idInvestidor, Long idAtivo, int quantidade) {
+    private void reservarAtivo(Long idInvestidor, Long idAtivo, int quantidade) {
         var posicao = posicaoRepository.findByUsuarioIdAndAtivoId(idInvestidor, idAtivo).orElse(null);
         if (posicao == null || posicao.getQuantidadeDisponivel() < quantidade) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Quantidade disponível insuficiente para a venda");
