@@ -28,4 +28,15 @@ public class Posicao {
 
     @Column(nullable = false)
     private Integer quantidade;
+
+    @Column(name = "quantidade_reservada", nullable = false)
+    private int quantidadeReservada;
+
+    public int getQuantidadeDisponivel() {
+        return quantidade - quantidadeReservada;
+    }
+
+    public void reservar(int unidades) {
+        quantidadeReservada += unidades;
+    }
 }

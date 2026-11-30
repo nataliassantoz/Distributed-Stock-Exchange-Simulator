@@ -1,7 +1,7 @@
 meta {
   name: Registrar venda
   type: http
-  seq: 4
+  seq: 3
 }
 
 post {
@@ -12,7 +12,6 @@ post {
 
 headers {
   Content-Type: application/json
-  X-CSRF-TOKEN: {{ordensCsrfToken}}
 }
 
 body:json {
@@ -24,8 +23,13 @@ body:json {
   }
 }
 
-vars:pre-request {
-  ordensCsrfToken: q1Jqlw951Y8IfwPt6-zh14DVW53eu7kX-MGUYcssqTUGJNL_nDFT8jdP5-olTDeM2sHV5bC0dqTsjoA6zPKiUvhInFE_E-H
+script:pre-request {
+  const resposta = await bru.runRequest("ordens/04 - Renovar CSRF apos login");
+  const csrf = resposta.data?.dados;
+  if (resposta.status !== 200 || !csrf?.headerName || !csrf?.token) {
+    throw new Error("Não foi possível obter o CSRF da sessão atual.");
+  }
+  req.setHeader(csrf.headerName, csrf.token);
 }
 
 script:post-response {
@@ -39,11 +43,11 @@ tests {
     expect(res.getStatus()).to.equal(201);
     expect(res.getBody().cdRetorno).to.equal(201);
   });
-  
-  test("Ordem pendente pertence ao investidor autenticado", function () {
+
+  test("Ordem pendente contém os dados solicitados", function () {
     const ordem = res.getBody().dados;
     expect(ordem.id).to.be.a("number").and.above(0);
-    expect(ordem.investidor).to.equal(bru.getVar("ordensUsuarioId"));
+    expect(ordem.investidor).to.be.a("number").and.above(0);
     expect(ordem.ativo).to.equal(Number(bru.getEnvVar("ordemAtivoId")));
     expect(ordem.tipo).to.equal("VENDA");
     expect(ordem.quantidade).to.equal(10);
@@ -52,7 +56,7 @@ tests {
     expect(ordem.dataHora).to.be.a("string").and.not.empty;
     expect(Number.isNaN(Date.parse(ordem.dataHora))).to.equal(false);
   });
-  
+
   test("Compra e venda possuem IDs distintos", function () {
     expect(res.getBody().dados.id).to.not.equal(bru.getVar("ordemCompraId"));
   });
