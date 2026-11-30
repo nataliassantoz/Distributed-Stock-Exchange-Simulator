@@ -1,0 +1,26 @@
+meta {
+  name: Consultar ativos da carteira
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/mercado/investidores/me/ativos
+  body: none
+  auth: none
+}
+
+tests {
+  test("Retorna os ativos da carteira autenticada", function () {
+    expect(res.getStatus()).to.equal(200);
+    const resposta = res.getBody();
+    expect(resposta.cdRetorno).to.equal(200);
+    expect(resposta.dados).to.be.an("array");
+    resposta.dados.forEach(ativo => {
+      expect(ativo).to.have.all.keys("codigo", "nome", "precoAtual", "quantidade");
+      expect(ativo.precoAtual).to.be.a("number").and.above(0);
+      expect(Number.isInteger(ativo.quantidade)).to.equal(true);
+      expect(ativo.quantidade).to.be.above(0);
+    });
+  });
+}

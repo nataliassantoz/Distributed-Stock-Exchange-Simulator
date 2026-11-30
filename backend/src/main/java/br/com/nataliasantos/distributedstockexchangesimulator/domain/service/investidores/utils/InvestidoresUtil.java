@@ -1,6 +1,7 @@
 package br.com.nataliasantos.distributedstockexchangesimulator.domain.service.investidores.utils;
 
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.investidor.InvestidorDTO;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.carteira.Posicao;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.session.Session;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.usuario.Usuario;
 
@@ -12,5 +13,11 @@ public final class InvestidoresUtil {
     public static InvestidorDTO.Response.Investidor paraResponse(Usuario usuario, List<Session> sessoes) {
         var conexao = sessoes.stream().map(Session::dataHoraConexao).min(java.time.Instant::compareTo).orElseThrow();
         return new InvestidorDTO.Response.Investidor(usuario.getId(), usuario.getNome(), conexao, sessoes.size());
+    }
+
+    public static InvestidorDTO.Response.Ativo paraResponse(Posicao posicao) {
+        var ativo = posicao.getAtivo();
+        return new InvestidorDTO.Response.Ativo(ativo.getTicker(), ativo.getNome(), ativo.getPrecoAtual(),
+                posicao.getQuantidade());
     }
 }
