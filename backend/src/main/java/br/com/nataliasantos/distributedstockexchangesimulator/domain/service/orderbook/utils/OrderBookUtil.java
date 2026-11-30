@@ -9,7 +9,8 @@ public final class OrderBookUtil {
     public static OrderBookDTO paraResponse(OrderBook livro) {
         return new OrderBookDTO(livro.ativoId(),
                 livro.compras().ordens().stream().map(OrderBookUtil::paraOferta).toList(),
-                livro.vendas().ordens().stream().map(OrderBookUtil::paraOferta).toList());
+                livro.vendas().ordens().stream().map(OrderBookUtil::paraOferta).toList(),
+                livro.getBestBid(), livro.getBestAsk());
     }
 
     private static OrderBookDTO.Oferta paraOferta(OrderBook.Oferta oferta) {

@@ -151,6 +151,8 @@ class OrdensTest {
             var vazio = consultarLivro(client, ativo);
             assertEquals(List.of(), ids(vazio.get("compras")));
             assertEquals(List.of(), ids(vazio.get("vendas")));
+            assertTrue(vazio.path("bestBid").isNull());
+            assertTrue(vazio.path("bestAsk").isNull());
 
             long primeiraCompra = registrar(client, token, ativo, "COMPRA", "100.00");
             var livro = consultarLivro(client, ativo);
@@ -177,7 +179,12 @@ class OrdensTest {
             assertEquals(List.of(menorVenda, segundaVendaNoMesmoPreco, primeiraVenda), ids(livro.get("vendas")));
             assertEquals(1, compras.get(1).get("quantidadeRestante").asInt());
             assertFalse(compras.get(0).has("investidorId"));
-            assertEquals(List.of(outraCompra), ids(consultarLivro(client, outroAtivo).get("compras")));
+            assertEquals(0, new BigDecimal("101.00").compareTo(livro.get("bestBid").decimalValue()));
+            assertEquals(0, new BigDecimal("104.00").compareTo(livro.get("bestAsk").decimalValue()));
+            var livroOutroAtivo = consultarLivro(client, outroAtivo);
+            assertEquals(List.of(outraCompra), ids(livroOutroAtivo.get("compras")));
+            assertEquals(0, new BigDecimal("150.00").compareTo(livroOutroAtivo.get("bestBid").decimalValue()));
+            assertTrue(livroOutroAtivo.path("bestAsk").isNull());
         }
     }
 
