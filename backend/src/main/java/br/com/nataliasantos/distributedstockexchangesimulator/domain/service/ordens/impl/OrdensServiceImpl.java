@@ -17,7 +17,9 @@ import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.matching.MatchingEngine;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ordens.OrdensService;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ordens.utils.OrdensUtil;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.MercadoAtualizado;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,7 @@ public class OrdensServiceImpl implements OrdensService {
     private final PosicaoRepository posicaoRepository;
     private final NegociacaoRepository negociacaoRepository;
     private final MatchingEngine matchingEngine;
+    private final ApplicationEventPublisher eventos;
     private final ApiResultUtil<OrdemDTO.Response.Ordem> resultUtil;
 
     @Override
@@ -74,6 +77,7 @@ public class OrdensServiceImpl implements OrdensService {
 
         ordemRepository.save(ordem);
         negociacoes.forEach(this::executePartialMatch);
+        eventos.publishEvent(new MercadoAtualizado(ativo.getId()));
         return resultUtil.resultSucesso(HttpStatus.CREATED, OrdensUtil.paraResponse(ordem));
     }
 
@@ -132,6 +136,7 @@ public class OrdensServiceImpl implements OrdensService {
             }
             if (ordem.isReservaAtiva()) {
                 liberarReserva(idInvestidor, idAtivo, ordem);
+                eventos.publishEvent(new MercadoAtualizado(idAtivo));
             }
             ordem.cancelar();
         }

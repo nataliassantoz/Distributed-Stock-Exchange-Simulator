@@ -40,3 +40,8 @@ consultar a sessão atual e listar os investidores conectados ao mercado.
 A pasta [`ordens`](ordens/README.md) usa a sessão autenticada no Bruno.
 Configure `ordemAtivoId` no ambiente **Local** com um ativo existente. Registre compras e vendas e execute **Consultar livro de ofertas** para ver
 as filas ordenadas do ativo.
+
+## Notificações de mercado em tempo real
+
+A pasta [tempo-real](tempo-real/README.md) contém duas conexões WebSocket
+para observar o mesmo evento e conferir o estado atualizado pela API.

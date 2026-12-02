@@ -91,6 +91,30 @@ O banco precisa estar saudável antes de a API iniciar. Valide a prontidão da A
 consultando `/actuator/health`; o Compose não define healthcheck para a API.
 Para parar os dois serviços: `docker compose --profile app stop`.
 
+## Notificações de mercado (RT-001)
+
+Depois do login, abra um WebSocket em `/ws/mercado` na mesma origem do
+Home Broker. O handshake usa o cookie `JSESSIONID`; sem uma sessão válida,
+o backend responde com HTTP 401. Em desenvolvimento, o proxy do frontend
+deve encaminhar `/ws` com suporte a upgrade WebSocket e preservar o host
+original para a verificação de origem.
+
+Ao registrar uma ordem, executar um negócio durante esse registro ou retirar
+uma oferta pelo cancelamento, o backend avisa os clientes conectados depois
+que a transação é confirmada. Cada registro confirmado gera um aviso para o
+ativo, mesmo quando casa com várias contrapartes. A mensagem de texto é JSON:
+
+```json
+{"tipo":"MERCADO_ATUALIZADO","ativoId":123}
+```
+
+Ao receber o aviso, consulte `GET /api/ativos/{ativoId}/livro-ofertas`
+para atualizar o livro e `GET /api/ativos` para atualizar o preço exibido.
+O cliente só recebe mensagens nesse canal, sem enviar comandos.
+
+Execute `./mvnw -Dtest=MercadoWebSocketTest test` para verificar o handshake,
+a entrega aos dois clientes e a ausência de aviso após rollback.
+
 ## Autenticação de usuários
 
 Os DTOs seguem o contêiner `UsuarioDTO`, com interfaces de validação e classes
