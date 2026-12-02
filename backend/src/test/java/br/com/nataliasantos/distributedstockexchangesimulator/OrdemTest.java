@@ -29,4 +29,19 @@ class OrdemTest {
             assertEquals(new BigDecimal("50.00"), ativo.getPrecoAtual());
         }
     }
+
+    @Test
+    void rejeitaExecucaoMaiorQueOSaldoRemanescente() {
+        var usuario = new Usuario("Maria", "maria@example.com", "hash", TipoUsuario.HUMANO);
+        var ativo = new Ativo("TEC3", "TechNova", new BigDecimal("50.00"), 1000);
+        var ordem = new Ordem(usuario, ativo, TipoOrdem.COMPRA, 10, new BigDecimal("45.00"), 1);
+        ordem.ativarReserva();
+        ordem.updateRemainingQuantity(7);
+
+        assertThrows(IllegalArgumentException.class, () -> ordem.updateRemainingQuantity(4));
+        assertThrows(IllegalArgumentException.class, () -> ordem.updateRemainingQuantity(0));
+        assertEquals(3, ordem.getQuantidadeRestante());
+        assertEquals(StatusOrdem.PENDENTE, ordem.getStatus());
+        assertTrue(ordem.isReservaAtiva());
+    }
 }

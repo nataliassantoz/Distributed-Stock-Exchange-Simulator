@@ -5,12 +5,16 @@ import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResul
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResultUtil;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.StatusOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.TipoOrdem;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.carteira.Posicao;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.negociacao.Negociacao;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ordem.Ordem;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.usuario.Usuario;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.ativo.AtivoRepository;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.carteira.PosicaoRepository;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.negociacao.NegociacaoRepository;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.ordem.OrdemRepository;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.usuario.UsuarioRepository;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.matching.MatchingEngine;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ordens.OrdensService;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ordens.utils.OrdensUtil;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +34,8 @@ public class OrdensServiceImpl implements OrdensService {
     private final AtivoRepository ativoRepository;
     private final OrdemRepository ordemRepository;
     private final PosicaoRepository posicaoRepository;
+    private final NegociacaoRepository negociacaoRepository;
+    private final MatchingEngine matchingEngine;
     private final ApiResultUtil<OrdemDTO.Response.Ordem> resultUtil;
 
     @Override
@@ -39,22 +46,72 @@ public class OrdensServiceImpl implements OrdensService {
                 .orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
 
-        var investidor = usuarioRepository.buscarParaAtualizacao(idInvestidor)
-                .orElseThrow(() ->
-                        new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Investidor não encontrado"));
-
+        var investidor = usuarioRepository.getReferenceById(idInvestidor);
         int quantidade = request.quantidade().intValueExact();
-
-        if (request.tipo() == TipoOrdem.COMPRA) {
-            reservarSaldo(investidor, request.preco().multiply(BigDecimal.valueOf(quantidade)));
-        } else {
-            reservarAtivo(investidor.getId(), ativo.getId(), quantidade);
-        }
-
         var ordem = new Ordem(investidor, ativo, request.tipo(), quantidade, request.preco(),
                 ativo.proximaSequenciaOrdem());
         ordem.ativarReserva();
-        return resultUtil.resultSucesso(HttpStatus.CREATED, OrdensUtil.paraResponse(ordemRepository.save(ordem)));
+
+        var negociacoes = matchingEngine.buscarCorrespondencias(ordem).stream()
+                .map(correspondencia -> prepararNegociacao(ordem, correspondencia))
+                .toList();
+
+        // O ativo serializa o livro. Os investidores seguem a mesma ordem de bloqueio em todos os ativos.
+        var participantes = negociacoes.stream().flatMap(negociacao -> Stream.of(
+                negociacao.getOrdemCompra().getInvestidor().getId(),
+                negociacao.getOrdemVenda().getInvestidor().getId()));
+        Stream.concat(Stream.of(idInvestidor), participantes)
+                .distinct()
+                .sorted()
+                .forEach(id -> usuarioRepository.buscarParaAtualizacao(id)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Investidor não encontrado")));
+
+        if (ordem.getTipo() == TipoOrdem.COMPRA) {
+            reservarSaldo(investidor, ordem.getPreco().multiply(BigDecimal.valueOf(quantidade)));
+        } else {
+            reservarAtivo(idInvestidor, ativo.getId(), quantidade);
+        }
+
+        ordemRepository.save(ordem);
+        negociacoes.forEach(this::executePartialMatch);
+        return resultUtil.resultSucesso(HttpStatus.CREATED, OrdensUtil.paraResponse(ordem));
+    }
+
+    private Negociacao prepararNegociacao(Ordem entrante, MatchingEngine.Correspondencia correspondencia) {
+        var contraparte = ordemRepository.findById(correspondencia.ordemContraparteId()).orElseThrow();
+        if (entrante.getTipo() == TipoOrdem.COMPRA) {
+            return new Negociacao(entrante, contraparte, correspondencia.quantidade(), correspondencia.preco());
+        }
+        return new Negociacao(contraparte, entrante, correspondencia.quantidade(), correspondencia.preco());
+    }
+
+    private void executePartialMatch(Negociacao negociacao) {
+        var compra = negociacao.getOrdemCompra();
+        var venda = negociacao.getOrdemVenda();
+        var ativo = compra.getAtivo();
+        int quantidade = negociacao.getQuantidade();
+        var preco = negociacao.getPrecoExecucao();
+
+        compra.updateRemainingQuantity(quantidade);
+        venda.updateRemainingQuantity(quantidade);
+
+        var comprador = compra.getInvestidor();
+        var vendedor = venda.getInvestidor();
+        var unidades = BigDecimal.valueOf(quantidade);
+        var valor = preco.multiply(unidades);
+        var valorReservado = compra.getPreco().multiply(unidades);
+        comprador.setSaldoReservado(comprador.getSaldoReservado().subtract(valorReservado));
+        comprador.setSaldoCaixa(comprador.getSaldoCaixa().subtract(valor));
+        vendedor.setSaldoCaixa(vendedor.getSaldoCaixa().add(valor));
+
+        var posicaoVendedor = posicaoRepository.findByUsuarioIdAndAtivoId(vendedor.getId(), ativo.getId()).orElseThrow();
+        posicaoVendedor.consumirReserva(quantidade);
+        var posicaoComprador = posicaoRepository.findByUsuarioIdAndAtivoId(comprador.getId(), ativo.getId())
+                .orElseGet(() -> posicaoRepository.save(new Posicao(comprador, ativo)));
+        posicaoComprador.creditar(quantidade);
+
+        ativo.setPrecoAtual(preco);
+        negociacaoRepository.save(negociacao);
     }
 
     @Override

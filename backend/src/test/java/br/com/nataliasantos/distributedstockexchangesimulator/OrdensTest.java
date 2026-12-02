@@ -189,6 +189,57 @@ class OrdensTest {
     }
 
     @Test
+    void executaOrdemParcialmenteEConcluiEmUmaSegundaNegociacao() throws Exception {
+        var ativo = criarAtivo();
+        try (var comprador = new HttpTestUtil(port); var vendedor = new HttpTestUtil(port)) {
+            long idComprador = entrar(comprador);
+            long idVendedor = entrar(vendedor);
+            var tokenComprador = csrf(comprador);
+            var tokenVendedor = csrf(vendedor);
+            jdbc.update("update usuario set saldo_caixa = 2000.00 where id = ?", idComprador);
+            jdbc.update("insert into posicao (usuario_id, ativo_id, quantidade) values (?, ?, 200)",
+                    idVendedor, ativo.getId());
+
+            var respostaCompra = comprador.enviar("POST", "/ordens",
+                    pedido(ativo.getId(), "COMPRA", 200, "10.00"), tokenComprador);
+            assertEquals(201, respostaCompra.statusCode(), respostaCompra.body());
+            long idCompra = comprador.dados(respostaCompra).get("id").asLong();
+
+            for (int restante : List.of(100, 0)) {
+                var respostaVenda = vendedor.enviar("POST", "/ordens",
+                        pedido(ativo.getId(), "VENDA", 100, "9.00"), tokenVendedor);
+                assertEquals(201, respostaVenda.statusCode(), respostaVenda.body());
+                assertEquals("EXECUTADA", vendedor.dados(respostaVenda).get("status").asString());
+
+                var compra = ordens.findById(idCompra).orElseThrow();
+                assertEquals(restante, compra.getQuantidadeRestante());
+                assertEquals(restante > 0, compra.isReservaAtiva());
+                assertEquals(restante > 0 ? "PENDENTE" : "EXECUTADA", compra.getStatus().name());
+
+                var livro = consultarLivro(comprador, ativo.getId());
+                assertTrue(livro.get("vendas").isEmpty());
+                if (restante > 0) {
+                    var oferta = livro.get("compras").get(0);
+                    assertEquals(idCompra, oferta.get("id").asLong());
+                    assertEquals(restante, oferta.get("quantidadeRestante").asInt());
+                } else {
+                    assertTrue(livro.get("compras").isEmpty());
+                }
+
+                assertEquals(BigDecimal.valueOf(restante * 10L).setScale(2), jdbc.queryForObject(
+                        "select saldo_reservado from usuario where id = ?", BigDecimal.class, idComprador));
+            }
+
+            assertEquals(List.of(100, 100), jdbc.queryForList(
+                    "select quantidade from negociacao where ordem_compra_id = ? order by id",
+                    Integer.class, idCompra));
+            assertEquals(200, jdbc.queryForObject(
+                    "select quantidade from posicao where usuario_id = ? and ativo_id = ?",
+                    Integer.class, idComprador, ativo.getId()));
+        }
+    }
+
+    @Test
     void cancelaOrdensSemAfetarOutrasOfertasOuLiberarReservasDuasVezes() throws Exception {
         var ativo = criarAtivo().getId();
         try (var client = new HttpTestUtil(port); var outro = new HttpTestUtil(port);
