@@ -67,6 +67,21 @@ public class Ordem {
         this.dataHora = Instant.now();
     }
 
+    public void updateRemainingQuantity(int quantidadeExecutada) {
+        if (status != StatusOrdem.PENDENTE || !reservaAtiva) {
+            throw new IllegalStateException("A ordem não está aberta para execução");
+        }
+        if (quantidadeExecutada <= 0 || quantidadeExecutada > quantidadeRestante) {
+            throw new IllegalArgumentException("Quantidade executada inválida para a ordem");
+        }
+
+        quantidadeRestante -= quantidadeExecutada;
+        if (quantidadeRestante == 0) {
+            status = StatusOrdem.EXECUTADA;
+            reservaAtiva = false;
+        }
+    }
+
     public void cancelar() {
         status = StatusOrdem.CANCELADA;
         reservaAtiva = false;

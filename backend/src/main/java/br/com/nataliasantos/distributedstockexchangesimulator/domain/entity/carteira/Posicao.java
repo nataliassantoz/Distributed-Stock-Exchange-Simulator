@@ -32,6 +32,24 @@ public class Posicao {
     @Column(name = "quantidade_reservada", nullable = false)
     private int quantidadeReservada;
 
+    public Posicao(Usuario usuario, Ativo ativo) {
+        this.usuario = usuario;
+        this.ativo = ativo;
+        this.quantidade = 0;
+    }
+
+    public void creditar(int unidades) {
+        quantidade = Math.addExact(quantidade, unidades);
+    }
+
+    public void consumirReserva(int unidades) {
+        if (unidades <= 0 || unidades > quantidadeReservada) {
+            throw new IllegalStateException("Quantidade reservada insuficiente para a negociação");
+        }
+        liberarReserva(unidades);
+        quantidade -= unidades;
+    }
+
     public int getQuantidadeDisponivel() {
         return quantidade - quantidadeReservada;
     }
