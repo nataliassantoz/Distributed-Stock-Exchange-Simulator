@@ -8,6 +8,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 
 public final class HttpTestUtil implements AutoCloseable {
     private final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
@@ -25,6 +28,12 @@ public final class HttpTestUtil implements AutoCloseable {
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(corpo)));
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    public WebSocket conectarWebSocket(String caminho, WebSocket.Listener listener) throws Exception {
+        return client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
+                .buildAsync(URI.create("ws" + baseUrl.substring(4) + caminho), listener)
+                .get(5, TimeUnit.SECONDS);
     }
 
     public JsonNode dados(HttpResponse<String> response) {
