@@ -54,7 +54,7 @@ public class SecurityConfiguration {
                 .securityContext(context -> context.securityContextRepository(repository))
                 .requestCache(cache -> cache.disable())
                 .logout(logout -> logout.logoutUrl("/api/auth/logout")
-                        .deleteCookies("JSESSIONID")
+                        .deleteCookies("SESSION")
                         .logoutSuccessHandler((request, response, authentication) ->
                                 responseUtil.escrever(response, result.resultSucesso(HttpStatus.OK))))
                 .exceptionHandling(errors -> errors

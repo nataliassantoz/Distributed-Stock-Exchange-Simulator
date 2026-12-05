@@ -66,7 +66,7 @@ class AutenticacaoTest {
             }
             // Uma sessão invalidada não pode voltar a identificar o usuário.
             var cookie = ((CookieManager) client.cookieHandler().orElseThrow()).getCookieStore()
-                    .getCookies().stream().filter(c -> c.getName().equals("JSESSIONID")).findFirst().orElseThrow();
+                    .getCookies().stream().filter(c -> c.getName().equals("SESSION")).findFirst().orElseThrow();
             cookie.setValue("sessao-inexistente");
             assertEquals(401, enviar(client, "GET", "/me", null, null).statusCode());
         }

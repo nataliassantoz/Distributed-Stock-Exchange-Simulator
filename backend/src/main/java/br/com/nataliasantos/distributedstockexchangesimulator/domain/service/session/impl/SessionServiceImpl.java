@@ -2,60 +2,61 @@ package br.com.nataliasantos.distributedstockexchangesimulator.domain.service.se
 
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.session.Session;
 import jakarta.servlet.http.HttpSession;
-import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.session.utils.SessionUtil;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 @Service
+@RequiredArgsConstructor
 public class SessionServiceImpl {
-    private record Registro(Session dados, HttpSession conexao) {}
+    private static final String CONSULTA = """
+            select session_id, principal_name, creation_time
+            from spring_session
+            where principal_name is not null and expiry_time > ?
+            """;
+    private static final RowMapper<Session> MAPEADOR = (linha, numero) -> new Session(
+            linha.getString("session_id").strip(), Long.valueOf(linha.getString("principal_name")),
+            Instant.ofEpochMilli(linha.getLong("creation_time")), "ATIVA");
 
-    private final ConcurrentMap<String, Registro> sessoes = new ConcurrentHashMap<>();
+    private final JdbcTemplate jdbc;
 
     public Session registrar(HttpSession conexao, Long idUsuario) {
         var idSessao = conexao == null ? null : conexao.getId();
         if (idSessao == null || idSessao.isBlank() || idUsuario == null || idUsuario <= 0) {
             throw new IllegalArgumentException("Sessão e usuário válidos são obrigatórios");
         }
-        var session = new Session(idSessao, idUsuario, Instant.now(), "ATIVA");
-        sessoes.put(idSessao, new Registro(session, conexao));
-        return session;
+        conexao.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, idUsuario.toString());
+        return new Session(idSessao, idUsuario, Instant.ofEpochMilli(conexao.getCreationTime()), "ATIVA");
     }
 
     public Session consultar(String idSessao, Long idUsuario) {
-        var registro = idSessao == null ? null : sessoes.get(idSessao);
-        var session = registro == null ? null : registro.dados();
-        if (session == null || !session.idUsuario().equals(idUsuario)) {
+        if (idSessao == null || idUsuario == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Sessão ativa não encontrada");
         }
-        return session;
+        return jdbc.query(CONSULTA + " and session_id = ? and principal_name = ?", MAPEADOR,
+                        System.currentTimeMillis(), idSessao, idUsuario.toString())
+                .stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sessão ativa não encontrada"));
     }
 
     public List<Session> listar(Long idUsuario) {
-        return sessoes.values().stream()
-                .map(Registro::dados)
-                .filter(session -> session.idUsuario().equals(idUsuario))
+        return jdbc.query(CONSULTA + " and principal_name = ?", MAPEADOR,
+                        System.currentTimeMillis(), idUsuario.toString()).stream()
                 .sorted(Comparator.comparing(Session::dataHoraConexao).thenComparing(Session::idSessao))
                 .toList();
     }
 
     public List<Session> listarAtivas() {
-        var agora = Instant.now();
-        return sessoes.values().stream()
-                .filter(registro -> SessionUtil.ativa(registro.conexao(), agora))
-                .map(Registro::dados)
+        return jdbc.query(CONSULTA, MAPEADOR, System.currentTimeMillis()).stream()
                 .sorted(Comparator.comparing(Session::idUsuario).thenComparing(Session::dataHoraConexao))
                 .toList();
-    }
-
-    public void remover(String idSessao) {
-        sessoes.remove(idSessao);
     }
 }

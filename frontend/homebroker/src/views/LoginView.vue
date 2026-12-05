@@ -1,9 +1,12 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 
 const router = useRouter()
+const route = useRoute()
+
+const sessaoExpirada = computed(() => route.query.sessao === 'expirada' && !authStore.error)
 const authStore = useAuthStore()
 
 const form = reactive({
@@ -120,6 +123,15 @@ async function handleSubmit() {
           </div>
           <span v-if="senhaError" class="form-error-msg">{{ senhaError }}</span>
         </div>
+
+        <Transition name="alert">
+          <div v-if="sessaoExpirada" id="login-sessao-expirada" class="form-alert form-alert--info">
+            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            Sua sessão expirou. Entre novamente para continuar operando.
+          </div>
+        </Transition>
 
         <Transition name="alert">
           <div v-if="authStore.error" id="login-error-alert" class="form-alert form-alert--error">
@@ -360,6 +372,12 @@ async function handleSubmit() {
   background: rgba(239,68,68,0.1);
   border: 1px solid rgba(239,68,68,0.25);
   color: #f87171;
+}
+
+.form-alert--info {
+  background: rgba(251,191,36,0.1);
+  border: 1px solid rgba(251,191,36,0.25);
+  color: #fbbf24;
 }
 
 .alert-enter-active, .alert-leave-active {

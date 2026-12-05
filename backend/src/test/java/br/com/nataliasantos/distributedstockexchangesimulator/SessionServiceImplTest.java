@@ -1,90 +1,85 @@
 package br.com.nataliasantos.distributedstockexchangesimulator;
 
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.session.impl.SessionServiceImpl;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.Executors;
-import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:session_service;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa", "spring.datasource.password="
+})
 class SessionServiceImplTest {
-    private final SessionServiceImpl service = new SessionServiceImpl();
+    @Autowired SessionServiceImpl service;
+    @Autowired JdbcTemplate jdbc;
 
-    private br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.session.Session registrar(String id, Long usuario) {
-        return service.registrar(id == null ? null : new org.springframework.mock.web.MockHttpSession(null, id), usuario);
+    @BeforeEach
+    void limpar() {
+        jdbc.update("delete from spring_session");
     }
 
     @Test
-    void permiteMultiplasSessoesPorUsuarioEIsolaConsultas() {
-        var primeira = registrar("primeira", 1L);
-        var segunda = registrar("segunda", 1L);
-        registrar("outro", 2L);
-        assertEquals(2, service.listar(1L).size());
-        assertEquals(primeira, service.consultar("primeira", 1L));
+    void consultaSessoesPersistidasEIsolaUsuarios() {
+        inserir("primeira", "1", 1_000, 60_000);
+        inserir("segunda", "1", 2_000, 60_000);
+        inserir("outro", "2", 3_000, 60_000);
+
+        assertEquals(List.of("primeira", "segunda"), service.listar(1L).stream().map(s -> s.idSessao()).toList());
+        var primeira = service.consultar("primeira", 1L);
+        assertEquals(1L, primeira.idUsuario());
+        assertEquals("ATIVA", primeira.status());
+        assertEquals(1_000, primeira.dataHoraConexao().toEpochMilli());
         assertThrows(ResponseStatusException.class, () -> service.consultar("primeira", 2L));
-        service.remover("primeira");
-        service.remover("primeira");
-        assertEquals(java.util.List.of(segunda), service.listar(1L));
-        assertThrows(ResponseStatusException.class, () -> service.consultar("primeira", 1L));
+        assertThrows(ResponseStatusException.class, () -> service.consultar(null, 1L));
+        assertThrows(ResponseStatusException.class, () -> service.consultar("inexistente", 1L));
     }
 
     @Test
-    void listagemGlobalExcluiSessoesExpiradasInvalidasERemovidas() {
-        var ativa = new org.springframework.mock.web.MockHttpSession();
-        var expirada = org.mockito.Mockito.mock(jakarta.servlet.http.HttpSession.class);
-        org.mockito.Mockito.when(expirada.getId()).thenReturn("expirada");
-        org.mockito.Mockito.when(expirada.getMaxInactiveInterval()).thenReturn(1);
-        org.mockito.Mockito.when(expirada.getLastAccessedTime()).thenReturn(System.currentTimeMillis() - 2000);
-        var invalida = new org.springframework.mock.web.MockHttpSession();
-        var removida = new org.springframework.mock.web.MockHttpSession();
-        var esperada = service.registrar(ativa, 1L);
-        service.registrar(expirada, 2L);
-        service.registrar(invalida, 3L);
-        service.registrar(removida, 4L);
-        invalida.invalidate();
-        service.remover(removida.getId());
-        assertEquals(java.util.List.of(esperada), service.listarAtivas());
-        service.remover(ativa.getId());
-        assertTrue(service.listarAtivas().isEmpty());
+    void listagemGlobalIgnoraSessoesExpiradasEAnonimas() {
+        inserir("ativa", "1", 1_000, 60_000);
+        inserir("expirada", "2", 1_000, -1_000);
+        inserir("anonima", null, 1_000, 60_000);
+
+        var ativas = service.listarAtivas();
+        assertEquals(1, ativas.size());
+        assertEquals("ativa", ativas.getFirst().idSessao());
+        assertTrue(service.listar(2L).isEmpty());
+        assertThrows(ResponseStatusException.class, () -> service.consultar("expirada", 2L));
     }
 
     @Test
-    void sessaoSemTimeoutPermaneceAtiva() {
-        var conexao = new org.springframework.mock.web.MockHttpSession();
-        conexao.setMaxInactiveInterval(0);
-        var esperada = service.registrar(conexao, 1L);
-        assertEquals(java.util.List.of(esperada), service.listarAtivas());
+    void registrarIndexaASessaoPeloInvestidor() {
+        var conexao = new MockHttpSession(null, "sessao-registrada");
+        var sessao = service.registrar(conexao, 7L);
+        assertEquals("sessao-registrada", sessao.idSessao());
+        assertEquals(7L, sessao.idUsuario());
+        assertEquals("7", conexao.getAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME));
     }
 
     @Test
     void rejeitaIdentificadoresInvalidos() {
-        assertThrows(IllegalArgumentException.class, () -> registrar(null, 1L));
-        assertThrows(IllegalArgumentException.class, () -> registrar(" ", 1L));
-        assertThrows(IllegalArgumentException.class, () -> registrar("sessao", null));
-        assertThrows(IllegalArgumentException.class, () -> registrar("sessao", 0L));
-        assertThrows(ResponseStatusException.class, () -> service.consultar(null, 1L));
+        assertThrows(IllegalArgumentException.class, () -> service.registrar(null, 1L));
+        assertThrows(IllegalArgumentException.class, () -> service.registrar(new MockHttpSession(null, " "), 1L));
+        assertThrows(IllegalArgumentException.class, () -> service.registrar(new MockHttpSession(), null));
+        assertThrows(IllegalArgumentException.class, () -> service.registrar(new MockHttpSession(), 0L));
     }
 
-    @Test
-    void suportaRegistrosERemocoesConcorrentes() throws Exception {
-        try (var executor = Executors.newFixedThreadPool(8)) {
-            var tarefas = IntStream.range(0, 100).<Callable<String>>mapToObj(i -> () -> {
-                var id = UUID.randomUUID().toString();
-                registrar(id, 1L);
-                return id;
-            }).toList();
-            var resultados = executor.invokeAll(tarefas);
-            assertEquals(100, service.listar(1L).size());
-            var remocoes = resultados.stream().<Callable<Void>>map(resultado -> () -> {
-                service.remover(resultado.get());
-                return null;
-            }).toList();
-            for (var resultado : executor.invokeAll(remocoes)) resultado.get();
-            assertTrue(service.listar(1L).isEmpty());
-        }
+    private void inserir(String id, String usuario, long criadaEm, long expiraEmMilissegundos) {
+        var agora = System.currentTimeMillis();
+        jdbc.update("""
+                insert into spring_session (primary_id, session_id, creation_time, last_access_time,
+                    max_inactive_interval, expiry_time, principal_name)
+                values (?, ?, ?, ?, 1800, ?, ?)
+                """, UUID.randomUUID().toString(), id, criadaEm, agora, agora + expiraEmMilissegundos, usuario);
     }
 }
