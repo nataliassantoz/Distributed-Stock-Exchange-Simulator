@@ -50,6 +50,12 @@ const routes = [
     component: () => import('@/views/MinhasOrdensView.vue'),
     meta: { title: 'Minhas Ordens — Home Broker', requiresAuth: true },
   },
+  {
+    path: '/simulacao',
+    name: 'simulacao',
+    component: () => import('@/views/SimulacaoView.vue'),
+    meta: { title: 'Agentes e Eventos — Home Broker', requiresAuth: true },
+  },
 ]
 
 const router = createRouter({

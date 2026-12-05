@@ -39,6 +39,15 @@ export function mensagemDaOrdem(evento) {
   }
 }
 
+export function mensagemDoEventoEconomico(evento) {
+  const variacao = Number(evento.variacaoPercentual).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+  return {
+    titulo: 'Evento econômico',
+    texto: `${evento.descricao}. A referência de ${evento.codigoAtivo} caiu ${variacao}%, para ${formatarMoeda(evento.precoReferencia)}.`,
+    tipo: 'evento',
+  }
+}
+
 export const useNotificacoesStore = defineStore('notificacoes', () => {
   const notificacoes = ref([])
   const sessaoExpirada = ref(false)
@@ -68,6 +77,8 @@ export const useNotificacoesStore = defineStore('notificacoes', () => {
       carteira.aplicarPreco(evento)
     } else if (evento.tipo === 'RESSINCRONIZAR') {
       carteira.atualizarSilencioso()
+    } else if (evento.tipo === 'EVENTO_ECONOMICO') {
+      adicionar(mensagemDoEventoEconomico(evento))
     } else if (evento.tipo === 'SESSAO_EXPIRADA') {
       sessaoExpirada.value = true
     }
