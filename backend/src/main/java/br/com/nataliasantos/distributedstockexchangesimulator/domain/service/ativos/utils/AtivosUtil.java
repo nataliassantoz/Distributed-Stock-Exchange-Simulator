@@ -11,6 +11,6 @@ public final class AtivosUtil {
     }
 
     public static AtivoDTO.Response.Ativo paraResponse(Ativo ativo) {
-        return new AtivoDTO.Response.Ativo(ativo.getTicker(), ativo.getNome(), ativo.getPrecoAtual());
+        return new AtivoDTO.Response.Ativo(ativo.getId(), ativo.getTicker(), ativo.getNome(), ativo.getPrecoAtual());
     }
 }

@@ -4,8 +4,8 @@ Abra `backend/bruno` no Bruno, selecione **Local** e mantenha os cookies
 habilitados. Inicie a API conforme o [README do backend](../../README.md).
 
 Antes de executar, configure `ordemAtivoId` no ambiente **Local** com o ID de um
-ativo existente (valor inicial: `1`). A listagem pública de ativos não retorna IDs;
-consulte o banco de desenvolvimento:
+ativo existente (valor inicial: `1`). O ID aparece no campo `id` de
+`GET /api/ativos`; também é possível consultar o banco de desenvolvimento:
 
 ```sql
 SELECT id, ticker, nome FROM ativo ORDER BY id;
