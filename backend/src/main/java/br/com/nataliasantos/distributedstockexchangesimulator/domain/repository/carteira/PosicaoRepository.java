@@ -19,6 +19,9 @@ public interface PosicaoRepository extends JpaRepository<Posicao, Long> {
             """)
     List<Posicao> consultarPorUsuario(@Param("idUsuario") Long idUsuario);
 
+    @Query("select coalesce(sum(posicao.quantidade), 0) from Posicao posicao where posicao.ativo.id = :idAtivo")
+    long somarQuantidadeDoAtivo(@Param("idAtivo") Long idAtivo);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Posicao> findByUsuarioIdAndAtivoId(Long idUsuario, Long idAtivo);
 }
