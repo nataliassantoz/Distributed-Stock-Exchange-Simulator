@@ -1,16 +1,25 @@
 package br.com.nataliasantos.distributedstockexchangesimulator.api.websocket;
 
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.mercado.EventoMercadoDTO;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.MotivoDesconexao;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.session.Session;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.conexoes.ConexoesService;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.conexoes.ParametrosConexoes;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.conexoes.utils.ConexoesUtil;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.EventoEconomicoDisparado;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.MercadoAtualizado;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.OrdemAtualizada;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.session.impl.SessionServiceImpl;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.PingMessage;
+import org.springframework.web.socket.PongMessage;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
@@ -24,6 +33,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
@@ -31,19 +43,62 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class MercadoWebSocketHandler extends TextWebSocketHandler {
+    static final CloseStatus SEM_RESPOSTA = new CloseStatus(4000, "Sem resposta ao heartbeat");
+
     private final SessionServiceImpl sessoes;
+    private final ConexoesService conexoesService;
+    private final ParametrosConexoes parametros;
     private final JsonMapper json;
     private final ConcurrentMap<String, WebSocketSession> conexoes = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, Instant> ultimoSinal = new ConcurrentHashMap<>();
     private final AtomicLong sequenciaMercado = new AtomicLong();
+    private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("heartbeat-ws").daemon().factory());
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void iniciarMonitoramento() {
+        conexoesService.encerrarAbertas(MotivoDesconexao.REINICIO_SERVIDOR);
+        long intervalo = parametros.intervaloHeartbeat().toMillis();
+        heartbeat.scheduleWithFixedDelay(this::verificarConexoes, intervalo, intervalo, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    public void encerrarMonitoramento() {
+        heartbeat.shutdownNow();
+        for (var conexao : List.copyOf(conexoes.values())) {
+            registrarEncerramento(conexao.getId(), MotivoDesconexao.REINICIO_SERVIDOR, CloseStatus.SERVICE_RESTARTED);
+        }
+    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession conexao) {
         conexoes.put(conexao.getId(), new ConcurrentWebSocketSessionDecorator(conexao, 5_000, 16_384));
+        ultimoSinal.put(conexao.getId(), Instant.now());
+        var investidor = idInvestidor(conexao);
+        if (investidor != null) {
+            try {
+                conexoesService.registrarAbertura(investidor, idSessao(conexao), conexao.getId());
+            } catch (RuntimeException erro) {
+                log.warn("Não foi possível registrar a conexão {}", conexao.getId(), erro);
+            }
+        }
         notificarInvestidoresConectados();
     }
 
     @Override
+    protected void handlePongMessage(WebSocketSession conexao, PongMessage mensagem) {
+        ultimoSinal.put(conexao.getId(), Instant.now());
+    }
+
+    @Override
+    protected void handleTextMessage(WebSocketSession conexao, TextMessage mensagem) {
+        ultimoSinal.put(conexao.getId(), Instant.now());
+    }
+
+    @Override
     public void afterConnectionClosed(WebSocketSession conexao, CloseStatus status) {
+        ultimoSinal.remove(conexao.getId());
+        registrarEncerramento(conexao.getId(), ConexoesUtil.motivo(status.getCode()), status);
         if (conexoes.remove(conexao.getId()) != null) {
             notificarInvestidoresConectados();
         }
@@ -51,7 +106,33 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void handleTransportError(WebSocketSession conexao, Throwable erro) {
-        encerrar(conexao, CloseStatus.SERVER_ERROR);
+        if (erro instanceof IOException) {
+            registrarEncerramento(conexao.getId(), MotivoDesconexao.QUEDA_DE_REDE, CloseStatus.NO_CLOSE_FRAME);
+            encerrar(conexao, CloseStatus.SERVER_ERROR, MotivoDesconexao.QUEDA_DE_REDE);
+            return;
+        }
+        log.warn("Erro na conexão WebSocket {}", conexao.getId(), erro);
+        encerrar(conexao, CloseStatus.SERVER_ERROR, MotivoDesconexao.ERRO);
+    }
+
+    public int conexoesAbertas() {
+        return conexoes.size();
+    }
+
+    void verificarConexoes() {
+        var limite = Instant.now().minus(parametros.toleranciaHeartbeat());
+        for (var conexao : List.copyOf(conexoes.values())) {
+            var sinal = ultimoSinal.get(conexao.getId());
+            if (sinal != null && sinal.isBefore(limite)) {
+                encerrar(conexao, SEM_RESPOSTA, MotivoDesconexao.SEM_RESPOSTA);
+                continue;
+            }
+            try {
+                conexao.sendMessage(new PingMessage());
+            } catch (IOException | RuntimeException erro) {
+                encerrar(conexao, CloseStatus.SERVER_ERROR, MotivoDesconexao.QUEDA_DE_REDE);
+            }
+        }
     }
 
     @TransactionalEventListener
@@ -105,11 +186,10 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
                 .map(Session::idSessao).collect(Collectors.toSet());
         return conexoes.values().stream()
                 .filter(conexao -> {
-                    var idSessao = conexao.getAttributes().get(HttpSessionHandshakeInterceptor.HTTP_SESSION_ID_ATTR_NAME);
-                    if (sessoesAtivas.contains(idSessao)) {
+                    if (sessoesAtivas.contains(idSessao(conexao))) {
                         return true;
                     }
-                    encerrar(conexao, CloseStatus.POLICY_VIOLATION);
+                    encerrar(conexao, CloseStatus.POLICY_VIOLATION, MotivoDesconexao.SESSAO_INVALIDA);
                     return false;
                 })
                 .toList();
@@ -122,7 +202,7 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
                 conexao.sendMessage(mensagem);
             } catch (IOException | RuntimeException erro) {
                 log.debug("Falha ao notificar conexão WebSocket {}", conexao.getId(), erro);
-                encerrar(conexao, CloseStatus.SERVER_ERROR);
+                encerrar(conexao, CloseStatus.SERVER_ERROR, MotivoDesconexao.QUEDA_DE_REDE);
             }
         }
     }
@@ -139,8 +219,23 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    private void encerrar(WebSocketSession conexao, CloseStatus status) {
+    private String idSessao(WebSocketSession conexao) {
+        var id = conexao.getAttributes().get(HttpSessionHandshakeInterceptor.HTTP_SESSION_ID_ATTR_NAME);
+        return id == null ? null : id.toString();
+    }
+
+    private void registrarEncerramento(String conexaoId, MotivoDesconexao motivo, CloseStatus status) {
+        try {
+            conexoesService.registrarEncerramento(conexaoId, motivo, status.getCode());
+        } catch (RuntimeException erro) {
+            log.warn("Não foi possível registrar o encerramento da conexão {}", conexaoId, erro);
+        }
+    }
+
+    private void encerrar(WebSocketSession conexao, CloseStatus status, MotivoDesconexao motivo) {
         var registrada = conexoes.remove(conexao.getId());
+        ultimoSinal.remove(conexao.getId());
+        registrarEncerramento(conexao.getId(), motivo, status);
         try {
             conexao.close(status);
         } catch (IOException | RuntimeException erro) {

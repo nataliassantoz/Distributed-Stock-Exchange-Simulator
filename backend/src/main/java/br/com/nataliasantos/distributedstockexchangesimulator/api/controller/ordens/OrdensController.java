@@ -5,6 +5,7 @@ import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResul
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ordens.OrdensService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -21,8 +22,10 @@ public class OrdensController {
     @PostMapping
     @Operation(summary = "Registra uma ordem pendente de compra ou venda")
     public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> registrar(
-            Principal principal, @Valid @RequestBody OrdemDTO.Request.Cadastro request) {
-        return service.registrar(Long.valueOf(principal.getName()), request);
+            Principal principal, @Valid @RequestBody OrdemDTO.Request.Cadastro request,
+            @RequestHeader(name = "Idempotency-Key", required = false)
+            @Pattern(regexp = "[A-Za-z0-9_-]{8,64}", message = "Chave de envio inválida") String chaveIdempotencia) {
+        return service.registrar(Long.valueOf(principal.getName()), request, chaveIdempotencia);
     }
 
     @GetMapping

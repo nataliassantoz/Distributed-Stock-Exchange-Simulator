@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 
 public interface NegociacaoRepository extends JpaRepository<Negociacao, Long> {
@@ -27,4 +28,16 @@ public interface NegociacaoRepository extends JpaRepository<Negociacao, Long> {
             order by negociacao.id desc
             """)
     List<Negociacao> buscarDoInvestidor(@Param("investidorId") Long investidorId, Pageable pagina);
+
+    @Query("""
+            select negociacao from Negociacao negociacao
+            join fetch negociacao.ordemCompra compra
+            join fetch negociacao.ordemVenda venda
+            join fetch compra.ativo ativo
+            where (compra.investidor.id = :investidorId or venda.investidor.id = :investidorId)
+            and negociacao.executadaEm >= :desde
+            order by negociacao.id
+            """)
+    List<Negociacao> buscarDoInvestidorDesde(@Param("investidorId") Long investidorId,
+                                             @Param("desde") Instant desde, Pageable pagina);
 }

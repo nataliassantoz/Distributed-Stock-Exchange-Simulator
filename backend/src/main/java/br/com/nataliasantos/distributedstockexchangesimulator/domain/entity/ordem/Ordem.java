@@ -54,6 +54,9 @@ public class Ordem {
     @Column(name = "sequencia_chegada", nullable = false, updatable = false)
     private long sequenciaChegada;
 
+    @Column(name = "chave_idempotencia", length = 64, updatable = false)
+    private String chaveIdempotencia;
+
     public Ordem(Usuario investidor, Ativo ativo, TipoOrdem tipo, Integer quantidade, BigDecimal preco,
                  long sequenciaChegada) {
         this.investidor = investidor;
@@ -65,6 +68,15 @@ public class Ordem {
         this.sequenciaChegada = sequenciaChegada;
         this.status = StatusOrdem.PENDENTE;
         this.dataHora = Instant.now();
+    }
+
+    public void identificarEnvio(String chaveIdempotencia) {
+        this.chaveIdempotencia = chaveIdempotencia;
+    }
+
+    public boolean mesmoConteudo(Long ativoId, TipoOrdem tipo, int quantidade, BigDecimal preco) {
+        return ativo.getId().equals(ativoId) && this.tipo == tipo && this.quantidade == quantidade
+                && this.preco.compareTo(preco) == 0;
     }
 
     public void updateRemainingQuantity(int quantidadeExecutada) {

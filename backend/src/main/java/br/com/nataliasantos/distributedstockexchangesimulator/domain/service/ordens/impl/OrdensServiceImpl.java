@@ -36,6 +36,8 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class OrdensServiceImpl implements OrdensService {
     private static final int LIMITE_LISTAGEM = 100;
+    private static final String ENVIO_REPETIDO =
+            "Esta ordem já havia sido registrada. Nenhuma ordem duplicada foi criada.";
 
     private final UsuarioRepository usuarioRepository;
     private final AtivoRepository ativoRepository;
@@ -50,15 +52,35 @@ public class OrdensServiceImpl implements OrdensService {
     @Override
     @Transactional
     public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> registrar(Long idInvestidor, OrdemDTO.Request.Cadastro request) {
+        return registrar(idInvestidor, request, null);
+    }
+
+    @Override
+    @Transactional
+    public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> registrar(Long idInvestidor, OrdemDTO.Request.Cadastro request,
+                                                                        String chaveIdempotencia) {
 
         var ativo = ativoRepository.buscarParaAtualizacao(request.ativo())
                 .orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
 
-        var investidor = usuarioRepository.getReferenceById(idInvestidor);
         int quantidade = request.quantidade().intValueExact();
+        if (chaveIdempotencia != null) {
+            var existente = ordemRepository.findByInvestidorIdAndChaveIdempotencia(idInvestidor, chaveIdempotencia);
+            if (existente.isPresent()) {
+                var ordem = existente.get();
+                if (!ordem.mesmoConteudo(ativo.getId(), request.tipo(), quantidade, request.preco())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Esta chave de envio já foi usada por outra ordem");
+                }
+                return resultUtil.resultSucesso(HttpStatus.OK, ENVIO_REPETIDO, OrdensUtil.paraResponse(ordem));
+            }
+        }
+
+        var investidor = usuarioRepository.getReferenceById(idInvestidor);
         var ordem = new Ordem(investidor, ativo, request.tipo(), quantidade, request.preco(),
                 ativo.proximaSequenciaOrdem());
+        ordem.identificarEnvio(chaveIdempotencia);
         ordem.ativarReserva();
 
         var negociacoes = matchingEngine.buscarCorrespondencias(ordem).stream()
