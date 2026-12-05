@@ -56,6 +56,12 @@ const routes = [
     component: () => import('@/views/SimulacaoView.vue'),
     meta: { title: 'Agentes e Eventos — Home Broker', requiresAuth: true },
   },
+  {
+    path: '/monitor',
+    name: 'monitor',
+    component: () => import('@/views/MonitorView.vue'),
+    meta: { title: 'Monitor do Sistema — Home Broker', requiresAuth: true },
+  },
 ]
 
 const router = createRouter({
