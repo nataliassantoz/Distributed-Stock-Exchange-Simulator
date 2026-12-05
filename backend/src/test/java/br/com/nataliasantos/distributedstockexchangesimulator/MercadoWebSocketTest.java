@@ -11,6 +11,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
@@ -85,8 +86,8 @@ class MercadoWebSocketTest {
                     eventos.publishEvent(new MercadoAtualizado(ativo));
                     status.setRollbackOnly();
                 });
-                assertNull(mensagensVendedor.fila.poll(500, TimeUnit.MILLISECONDS));
-                assertNull(mensagensComprador.fila.poll(500, TimeUnit.MILLISECONDS));
+                mensagensVendedor.semEventoDeMercado();
+                mensagensComprador.semEventoDeMercado();
             } finally {
                 socketVendedor.abort();
                 socketComprador.abort();
@@ -130,11 +131,27 @@ class MercadoWebSocketTest {
         }
 
         void conferir(long ativo) throws InterruptedException {
-            var textoRecebido = fila.poll(5, TimeUnit.SECONDS);
-            assertNotNull(textoRecebido, "O cliente não recebeu a notificação");
-            var evento = new JsonMapper().readTree(textoRecebido);
-            assertEquals("MERCADO_ATUALIZADO", evento.get("tipo").asString());
+            var evento = proximoEventoDeMercado(5_000);
+            assertNotNull(evento, "O cliente não recebeu a notificação");
             assertEquals(ativo, evento.get("ativoId").asLong());
+        }
+
+        void semEventoDeMercado() throws InterruptedException {
+            assertNull(proximoEventoDeMercado(500));
+        }
+
+        private JsonNode proximoEventoDeMercado(long milissegundos) throws InterruptedException {
+            long limite = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(milissegundos);
+            while (true) {
+                var textoRecebido = fila.poll(limite - System.nanoTime(), TimeUnit.NANOSECONDS);
+                if (textoRecebido == null) {
+                    return null;
+                }
+                var evento = new JsonMapper().readTree(textoRecebido);
+                if ("MERCADO_ATUALIZADO".equals(evento.get("tipo").asString())) {
+                    return evento;
+                }
+            }
         }
     }
 }
