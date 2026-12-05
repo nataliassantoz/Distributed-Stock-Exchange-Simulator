@@ -43,6 +43,18 @@ export const useOrdemStore = defineStore('ordem', () => {
     }
   }
 
+  async function atualizarPrecos() {
+    try {
+      const atualizados = await ordemService.listarAtivos()
+      atualizados.forEach((novo) => {
+        const atual = ativos.value.find((a) => a.id === novo.id && a.ticker === novo.ticker)
+        if (atual) atual.precoAtual = novo.precoAtual
+      })
+    } catch (err) {
+      console.warn('[OrdemStore] Não foi possível atualizar os preços:', err?.message)
+    }
+  }
+
   /**
    * Envia uma ordem de compra ou venda.
    * @param {{ ativo: number|string, ticker?: string, tipo: 'COMPRA'|'VENDA', quantidade: number, preco: number }} payload
@@ -83,6 +95,7 @@ export const useOrdemStore = defineStore('ordem', () => {
     errosCampos,
     sessaoExpirada,
     carregarAtivos,
+    atualizarPrecos,
     enviarOrdem,
     limparUltimaOrdem,
   }

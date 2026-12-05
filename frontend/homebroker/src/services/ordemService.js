@@ -2,6 +2,41 @@ import api from './api'
 
 const CAMPOS_ORDEM = ['ativo', 'tipo', 'quantidade', 'preco']
 
+function paraOrdem(ordem, ticker) {
+  const quantidade = Number(ordem.quantidade ?? 0)
+  const quantidadeRestante = Number(ordem.quantidadeRestante ?? quantidade)
+  return {
+    id: ordem.id,
+    ativo: ordem.ativo,
+    ticker: ordem.codigoAtivo || ticker,
+    tipo: ordem.tipo,
+    quantidade,
+    quantidadeRestante,
+    quantidadeExecutada: quantidade - quantidadeRestante,
+    preco: Number(ordem.preco),
+    status: ordem.status,
+    criadoEm: ordem.dataHora,
+  }
+}
+
+export function situacaoOrdem(ordem) {
+  if (ordem.status === 'EXECUTADA') return { texto: 'Executada', classe: 'executada' }
+  if (ordem.status === 'CANCELADA') return { texto: 'Cancelada', classe: 'cancelada' }
+  if (ordem.quantidadeExecutada > 0) return { texto: 'Parcialmente executada', classe: 'parcial' }
+  return { texto: 'Pendente', classe: 'pendente' }
+}
+
+function mensagemDoResultado(ordem) {
+  const operacao = ordem.tipo === 'VENDA' ? 'venda' : 'compra'
+  if (ordem.status === 'EXECUTADA') {
+    return `Ordem de ${operacao} de ${ordem.quantidade} ${ordem.ticker} executada integralmente.`
+  }
+  if (ordem.quantidadeExecutada > 0) {
+    return `Ordem de ${operacao} de ${ordem.ticker} executada parcialmente: ${ordem.quantidadeExecutada} de ${ordem.quantidade} ações. O restante aguarda no livro de ofertas.`
+  }
+  return `Ordem de ${operacao} de ${ordem.quantidade} ${ordem.ticker} registrada e aguardando execução no livro de ofertas.`
+}
+
 const ordemService = {
   async listarAtivos() {
     const response = await api.get('/ativos')
@@ -31,20 +66,20 @@ const ordemService = {
     }
 
     const response = await api.post('/ordens', requestBody, { baseURL: '' })
-    const ordem = response.data?.dados ?? {}
-    const operacao = ordem.tipo === 'VENDA' ? 'venda' : 'compra'
+    const ordem = paraOrdem(response.data?.dados ?? {}, payload.ticker)
 
-    return {
-      mensagem: `Ordem de ${operacao} de ${ordem.quantidade} ${payload.ticker} registrada e aguardando execução.`,
-      id: ordem.id,
-      ativo: ordem.ativo,
-      ticker: payload.ticker,
-      tipo: ordem.tipo,
-      quantidade: ordem.quantidade,
-      preco: ordem.preco,
-      status: ordem.status,
-      criadoEm: ordem.dataHora,
-    }
+    return { ...ordem, mensagem: mensagemDoResultado(ordem) }
+  },
+
+  async listarOrdens() {
+    const response = await api.get('/ordens', { baseURL: '' })
+    const lista = Array.isArray(response.data?.dados) ? response.data.dados : []
+    return lista.map((ordem) => paraOrdem(ordem))
+  },
+
+  async cancelarOrdem(id) {
+    const response = await api.delete(`/ordens/${id}`, { baseURL: '' })
+    return paraOrdem(response.data?.dados ?? {})
   },
 
   interpretarErro(err) {

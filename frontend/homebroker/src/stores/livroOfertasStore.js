@@ -1,44 +1,49 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import livroOfertasService from '@/services/livroOfertasService'
+import negociacaoService from '@/services/negociacaoService'
+import mercadoTempoReal from '@/services/mercadoTempoReal'
 import { useAuthStore } from '@/stores/authStore'
 
 const LIVRO_VAZIO = { ativoId: null, compras: [], vendas: [], bestBid: null, bestAsk: null, spread: null }
-const RECONEXAO_MAX_MS = 15000
 
 export const useLivroOfertasStore = defineStore('livroOfertas', () => {
   const livro = ref({ ...LIVRO_VAZIO })
+  const negociacoes = ref([])
   const ativoId = ref(null)
   const loading = ref(false)
   const error = ref(null)
   const sessaoExpirada = ref(false)
   const atualizadoEm = ref(null)
-  const tempoReal = ref(false)
+  const tempoReal = computed(() => mercadoTempoReal.conectado.value)
 
-  let socket = null
-  let tentativasReconexao = 0
-  let timerReconexao = null
-  let encerrarTempoReal = false
+  let cancelarInscricao = null
 
   async function carregar(id, { silencioso = false } = {}) {
     if (!id) {
       ativoId.value = null
       livro.value = { ...LIVRO_VAZIO }
+      negociacoes.value = []
       error.value = 'Não foi possível identificar este ativo no servidor.'
       return
     }
 
     if (ativoId.value !== id) {
       livro.value = { ...LIVRO_VAZIO }
+      negociacoes.value = []
     }
     ativoId.value = id
     if (!silencioso) loading.value = true
     error.value = null
 
     try {
-      const resultado = await livroOfertasService.consultar(id)
+      const [resultado, ultimas] = await Promise.all([
+        livroOfertasService.consultar(id),
+        negociacaoService.listarDoAtivo(id),
+      ])
       if (ativoId.value !== id) return
       livro.value = resultado
+      negociacoes.value = ultimas
       atualizadoEm.value = new Date()
     } catch (err) {
       if (ativoId.value !== id) return
@@ -46,6 +51,7 @@ export const useLivroOfertasStore = defineStore('livroOfertas', () => {
       error.value = info.mensagem
       if (info.sessaoExpirada) {
         sessaoExpirada.value = true
+        desconectarTempoReal()
         useAuthStore().logout()
       }
       console.error('[LivroOfertasStore] Erro ao carregar livro de ofertas:', err?.message)
@@ -58,61 +64,26 @@ export const useLivroOfertasStore = defineStore('livroOfertas', () => {
     return carregar(ativoId.value)
   }
 
-  function urlTempoReal() {
-    const protocolo = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${protocolo}//${window.location.host}/ws/mercado`
+  function tratarEvento(evento) {
+    if (!ativoId.value) return
+    if (evento.tipo === 'RECONECTADO' || Number(evento.ativoId) === Number(ativoId.value)) {
+      carregar(ativoId.value, { silencioso: true })
+    }
   }
 
   function conectarTempoReal() {
-    encerrarTempoReal = false
-    if (socket && socket.readyState <= WebSocket.OPEN) return
-
-    const conexao = new WebSocket(urlTempoReal())
-    socket = conexao
-
-    conexao.onopen = () => {
-      tempoReal.value = true
-      tentativasReconexao = 0
-      if (ativoId.value) carregar(ativoId.value, { silencioso: true })
-    }
-
-    conexao.onmessage = (evento) => {
-      let mensagem
-      try {
-        mensagem = JSON.parse(evento.data)
-      } catch {
-        return
-      }
-      if (mensagem?.tipo === 'MERCADO_ATUALIZADO' && Number(mensagem.ativoId) === Number(ativoId.value)) {
-        carregar(ativoId.value, { silencioso: true })
-      }
-    }
-
-    conexao.onclose = () => {
-      if (socket !== conexao) return
-      tempoReal.value = false
-      socket = null
-      if (encerrarTempoReal || sessaoExpirada.value) return
-      const espera = Math.min(1000 * 2 ** tentativasReconexao, RECONEXAO_MAX_MS)
-      tentativasReconexao += 1
-      timerReconexao = setTimeout(conectarTempoReal, espera)
-    }
+    sessaoExpirada.value = false
+    if (!cancelarInscricao) cancelarInscricao = mercadoTempoReal.inscrever(tratarEvento)
   }
 
   function desconectarTempoReal() {
-    encerrarTempoReal = true
-    clearTimeout(timerReconexao)
-    timerReconexao = null
-    tentativasReconexao = 0
-    if (socket) {
-      socket.close()
-      socket = null
-    }
-    tempoReal.value = false
+    cancelarInscricao?.()
+    cancelarInscricao = null
   }
 
   return {
     livro,
+    negociacoes,
     ativoId,
     loading,
     error,

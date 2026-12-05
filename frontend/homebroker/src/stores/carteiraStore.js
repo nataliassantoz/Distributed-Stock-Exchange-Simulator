@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import carteiraService from '@/services/carteiraService'
+import { useAuthStore } from '@/stores/authStore'
 
 export const useCarteiraStore = defineStore('carteira', () => {
   const saldo = ref({
@@ -20,20 +21,14 @@ export const useCarteiraStore = defineStore('carteira', () => {
   const totalAtivos = computed(() => posicoes.value.length)
 
   const patrimonioEmAtivos = computed(() =>
-    posicoes.value.reduce((total, p) => total + (p.quantidade * (p.precoAtual || p.precoMedio || 0)), 0)
+    posicoes.value.reduce((total, p) => total + (p.quantidade * p.precoAtual), 0)
   )
 
   const patrimonioTotal = computed(() => saldo.value.saldoCaixa + patrimonioEmAtivos.value)
 
   async function carregarSaldo() {
     try {
-      const data = await carteiraService.obterSaldo()
-      const resultado = data?.resultado || data?.data || data
-      saldo.value = {
-        saldoCaixa: resultado.saldoCaixa ?? 0,
-        saldoReservado: resultado.saldoReservado ?? 0,
-        saldoDisponivel: resultado.saldoDisponivel ?? (resultado.saldoCaixa - resultado.saldoReservado) ?? 0,
-      }
+      saldo.value = await carteiraService.obterSaldo()
     } catch (err) {
       console.warn('[CarteiraStore] Erro ao carregar saldo:', err?.message)
       throw err
@@ -42,10 +37,9 @@ export const useCarteiraStore = defineStore('carteira', () => {
 
   async function carregarCarteira() {
     try {
-      const data = await carteiraService.obterCarteira()
-      const resultado = data?.resultado || data?.data || data
-      posicoes.value = Array.isArray(resultado) ? resultado : resultado?.posicoes || []
+      posicoes.value = await carteiraService.obterCarteira()
     } catch (err) {
+      posicoes.value = []
       console.warn('[CarteiraStore] Erro ao carregar carteira:', err?.message)
       throw err
     }
@@ -57,7 +51,12 @@ export const useCarteiraStore = defineStore('carteira', () => {
     try {
       await Promise.all([carregarSaldo(), carregarCarteira()])
     } catch (err) {
-      error.value = 'Não foi possível carregar os dados da carteira. Verifique sua conexão.'
+      if (err?.response?.status === 401) {
+        useAuthStore().logout()
+        error.value = 'Sua sessão expirou. Faça login novamente para ver sua carteira.'
+      } else {
+        error.value = 'Não foi possível carregar os dados da carteira. Verifique sua conexão.'
+      }
     } finally {
       loading.value = false
     }
