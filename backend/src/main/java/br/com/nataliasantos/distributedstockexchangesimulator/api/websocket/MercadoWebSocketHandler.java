@@ -2,6 +2,7 @@ package br.com.nataliasantos.distributedstockexchangesimulator.api.websocket;
 
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.mercado.EventoMercadoDTO;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.session.Session;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.EventoEconomicoDisparado;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.MercadoAtualizado;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.OrdemAtualizada;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.session.impl.SessionServiceImpl;
@@ -77,6 +78,16 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
                 evento.quantidadeRestante(), evento.quantidadeExecutadaAgora(), evento.precoExecucao(),
                 Instant.now());
         enviar(destino, mensagem);
+    }
+
+    @TransactionalEventListener
+    public void notificar(EventoEconomicoDisparado evento) {
+        if (conexoes.isEmpty()) {
+            return;
+        }
+        enviar(conexoesAtivas(), new EventoMercadoDTO.EventoEconomico("EVENTO_ECONOMICO", evento.eventoId(),
+                evento.ativoId(), evento.codigoAtivo(), evento.variacaoPercentual(), evento.descricao(),
+                evento.precoReferenciaAnterior(), evento.precoReferencia(), Instant.now()));
     }
 
     private void notificarInvestidoresConectados() {

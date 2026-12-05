@@ -17,4 +17,8 @@ public final class EventoMercadoDTO {
                                   int quantidadeExecutadaAgora, BigDecimal precoExecucao, Instant emitidoEm) {}
 
     public record InvestidoresConectados(String tipo, long quantidade) {}
+
+    public record EventoEconomico(String tipo, Long eventoId, Long ativoId, String codigoAtivo,
+                                  BigDecimal variacaoPercentual, String descricao, BigDecimal precoReferenciaAnterior,
+                                  BigDecimal precoReferencia, Instant emitidoEm) {}
 }

@@ -130,6 +130,14 @@ const menuCards = [
     cor: 'amber',
     rota: '/minhas-ordens?aba=negociacoes',
   },
+  {
+    id: 'simulacao',
+    titulo: 'Agentes e Eventos',
+    descricao: 'Inicie os agentes automatizados e dispare eventos econômicos que mudam o mercado.',
+    icone: 'robot',
+    cor: 'rose',
+    rota: '/simulacao',
+  },
 ]
 
 function navegarPara(card) {
@@ -159,6 +167,7 @@ const corMap = {
   sky:     { r: 14, g: 165, b: 233 },
   violet:  { r: 139, g: 92, b: 246 },
   amber:   { r: 245, g: 158, b: 11 },
+  rose:    { r: 244, g: 63, b: 94 },
 }
 
 function iconBg(cor) {
@@ -329,6 +338,10 @@ function hoverBorder(cor) {
               </svg>
               <svg v-if="card.icone === 'history'" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <svg v-if="card.icone === 'robot'" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <rect x="4" y="8" width="16" height="12" rx="2" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8V4m-3 0h6M9 13h.01M15 13h.01M9 17h6" />
               </svg>
             </div>
 

@@ -26,9 +26,9 @@ watch(
 
 onUnmounted(() => store.parar())
 
-function abrirMinhasOrdens(id) {
-  store.remover(id)
-  router.push('/minhas-ordens')
+function abrir(notificacao) {
+  store.remover(notificacao.id)
+  router.push(notificacao.tipo === 'evento' ? '/simulacao' : '/minhas-ordens')
 }
 </script>
 
@@ -42,7 +42,7 @@ function abrirMinhasOrdens(id) {
         :class="`notificacao--${notificacao.tipo}`"
       >
         <span class="notificacao__barra"></span>
-        <button type="button" class="notificacao__corpo" @click="abrirMinhasOrdens(notificacao.id)">
+        <button type="button" class="notificacao__corpo" @click="abrir(notificacao)">
           <strong class="notificacao__titulo">{{ notificacao.titulo }}</strong>
           <span class="notificacao__texto">{{ notificacao.texto }}</span>
         </button>
@@ -100,6 +100,7 @@ function abrirMinhasOrdens(id) {
 .notificacao--compra .notificacao__barra { background: #34d399; }
 .notificacao--venda .notificacao__barra { background: #f87171; }
 .notificacao--cancelada .notificacao__barra { background: #fbbf24; }
+.notificacao--evento .notificacao__barra { background: #a78bfa; }
 
 .notificacao__corpo {
   flex: 1;
