@@ -41,6 +41,7 @@ export function mensagemDaOrdem(evento) {
 
 export const useNotificacoesStore = defineStore('notificacoes', () => {
   const notificacoes = ref([])
+  const sessaoExpirada = ref(false)
   let proximoId = 1
   let cancelarInscricao = null
   const timers = new Map()
@@ -67,6 +68,8 @@ export const useNotificacoesStore = defineStore('notificacoes', () => {
       carteira.aplicarPreco(evento)
     } else if (evento.tipo === 'RESSINCRONIZAR') {
       carteira.atualizarSilencioso()
+    } else if (evento.tipo === 'SESSAO_EXPIRADA') {
+      sessaoExpirada.value = true
     }
   }
 
@@ -82,5 +85,5 @@ export const useNotificacoesStore = defineStore('notificacoes', () => {
     notificacoes.value = []
   }
 
-  return { notificacoes, remover, iniciar, parar }
+  return { notificacoes, sessaoExpirada, remover, iniciar, parar }
 })

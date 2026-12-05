@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import api from './api'
 
 const RECONEXAO_MAX_MS = 15000
 
@@ -39,13 +40,35 @@ function tratarMensagem(evento) {
   notificar(evento)
 }
 
+async function sessaoExpirou() {
+  try {
+    await api.get('/auth/me')
+    return false
+  } catch (err) {
+    return err?.response?.status === 401
+  }
+}
+
+async function agendarReconexao(abriu) {
+  if (!abriu && (await sessaoExpirou())) {
+    if (ouvintes.size > 0) notificar({ tipo: 'SESSAO_EXPIRADA' })
+    return
+  }
+  if (ouvintes.size === 0 || socket) return
+  const espera = Math.min(1000 * 2 ** tentativasReconexao, RECONEXAO_MAX_MS)
+  tentativasReconexao += 1
+  timerReconexao = setTimeout(conectar, espera)
+}
+
 function conectar() {
   if (socket && socket.readyState <= WebSocket.OPEN) return
 
   const conexao = new WebSocket(urlTempoReal())
   socket = conexao
+  let abriu = false
 
   conexao.onopen = () => {
+    abriu = true
     conectado.value = true
     tentativasReconexao = 0
     ultimaSequencia = null
@@ -68,9 +91,7 @@ function conectar() {
     investidoresConectados.value = null
     socket = null
     if (ouvintes.size === 0) return
-    const espera = Math.min(1000 * 2 ** tentativasReconexao, RECONEXAO_MAX_MS)
-    tentativasReconexao += 1
-    timerReconexao = setTimeout(conectar, espera)
+    agendarReconexao(abriu)
   }
 }
 

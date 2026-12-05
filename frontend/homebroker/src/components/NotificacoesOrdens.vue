@@ -14,6 +14,16 @@ watch(
   { immediate: true },
 )
 
+watch(
+  () => store.sessaoExpirada,
+  (expirada) => {
+    if (!expirada) return
+    store.sessaoExpirada = false
+    authStore.logout()
+    router.push({ path: '/login', query: { sessao: 'expirada' } })
+  },
+)
+
 onUnmounted(() => store.parar())
 
 function abrirMinhasOrdens(id) {
