@@ -77,11 +77,11 @@ const menuCards = [
   },
   {
     id: 'book',
-    titulo: 'Book de Ofertas',
+    titulo: 'Livro de Ofertas',
     descricao: 'Visualize o livro de ofertas com todas as ordens pendentes para cada ativo.',
     icone: 'book',
     cor: 'sky',
-    rota: null,
+    rota: '/mercado#livro-ofertas',
   },
   {
     id: 'minhas-ordens',

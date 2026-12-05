@@ -39,7 +39,7 @@ const features = [
   },
   {
     icon: 'book',
-    title: 'Book de Ofertas',
+    title: 'Livro de Ofertas',
     description: 'Visualize o livro de ofertas com todas as ordens de compra e venda pendentes para cada ativo.',
   },
   {
