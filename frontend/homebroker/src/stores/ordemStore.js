@@ -55,6 +55,14 @@ export const useOrdemStore = defineStore('ordem', () => {
     }
   }
 
+  function aplicarPreco(evento) {
+    const preco = Number(evento.precoAtual)
+    const ativo = ativos.value.find((a) => Number(a.id) === Number(evento.ativoId))
+    if (!ativo || !Number.isFinite(preco) || evento.precoAtual == null) return false
+    ativo.precoAtual = preco
+    return true
+  }
+
   /**
    * Envia uma ordem de compra ou venda.
    * @param {{ ativo: number|string, ticker?: string, tipo: 'COMPRA'|'VENDA', quantidade: number, preco: number }} payload
@@ -96,6 +104,7 @@ export const useOrdemStore = defineStore('ordem', () => {
     sessaoExpirada,
     carregarAtivos,
     atualizarPrecos,
+    aplicarPreco,
     enviarOrdem,
     limparUltimaOrdem,
   }

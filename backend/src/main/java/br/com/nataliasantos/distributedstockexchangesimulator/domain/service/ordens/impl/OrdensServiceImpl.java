@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -82,8 +83,25 @@ public class OrdensServiceImpl implements OrdensService {
 
         ordemRepository.save(ordem);
         negociacoes.forEach(this::executePartialMatch);
-        eventos.publishEvent(new MercadoAtualizado(ativo.getId()));
+        eventos.publishEvent(new MercadoAtualizado(ativo.getId(), ativo.getTicker(), ativo.getPrecoAtual()));
+        publicarOrdensAtualizadas(ordem, negociacoes);
         return resultUtil.resultSucesso(HttpStatus.CREATED, OrdensUtil.paraResponse(ordem));
+    }
+
+    private void publicarOrdensAtualizadas(Ordem entrante, List<Negociacao> negociacoes) {
+        int executada = 0;
+        var valor = BigDecimal.ZERO;
+        for (var negociacao : negociacoes) {
+            var contraparte = entrante.getTipo() == TipoOrdem.COMPRA
+                    ? negociacao.getOrdemVenda() : negociacao.getOrdemCompra();
+            eventos.publishEvent(OrdensUtil.paraEvento(contraparte, negociacao.getQuantidade(),
+                    negociacao.getPrecoExecucao()));
+            executada += negociacao.getQuantidade();
+            valor = valor.add(negociacao.getPrecoExecucao().multiply(BigDecimal.valueOf(negociacao.getQuantidade())));
+        }
+        var precoMedio = executada == 0 ? null
+                : valor.divide(BigDecimal.valueOf(executada), 2, RoundingMode.HALF_UP);
+        eventos.publishEvent(OrdensUtil.paraEvento(entrante, executada, precoMedio));
     }
 
     private Negociacao prepararNegociacao(Ordem entrante, MatchingEngine.Correspondencia correspondencia) {
@@ -138,7 +156,7 @@ public class OrdensServiceImpl implements OrdensService {
         var idAtivo = ordemRepository.buscarAtivoDaOrdem(idOrdem, idInvestidor)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
 
-        ativoRepository.buscarParaAtualizacao(idAtivo)
+        var ativo = ativoRepository.buscarParaAtualizacao(idAtivo)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
 
         var ordem = ordemRepository.findById(idOrdem)
@@ -150,9 +168,10 @@ public class OrdensServiceImpl implements OrdensService {
             }
             if (ordem.isReservaAtiva()) {
                 liberarReserva(idInvestidor, idAtivo, ordem);
-                eventos.publishEvent(new MercadoAtualizado(idAtivo));
+                eventos.publishEvent(new MercadoAtualizado(idAtivo, ativo.getTicker(), ativo.getPrecoAtual()));
             }
             ordem.cancelar();
+            eventos.publishEvent(OrdensUtil.paraEvento(ordem, 0, null));
         }
 
         return resultUtil.resultSucesso(HttpStatus.OK, OrdensUtil.paraResponse(ordem));
