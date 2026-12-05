@@ -20,6 +20,7 @@ import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ord
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.MercadoAtualizado;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -27,11 +28,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
 public class OrdensServiceImpl implements OrdensService {
+    private static final int LIMITE_LISTAGEM = 100;
+
     private final UsuarioRepository usuarioRepository;
     private final AtivoRepository ativoRepository;
     private final OrdemRepository ordemRepository;
@@ -40,6 +44,7 @@ public class OrdensServiceImpl implements OrdensService {
     private final MatchingEngine matchingEngine;
     private final ApplicationEventPublisher eventos;
     private final ApiResultUtil<OrdemDTO.Response.Ordem> resultUtil;
+    private final ApiResultUtil<List<OrdemDTO.Response.Ordem>> listaResult;
 
     @Override
     @Transactional
@@ -116,6 +121,15 @@ public class OrdensServiceImpl implements OrdensService {
 
         ativo.setPrecoAtual(preco);
         negociacaoRepository.save(negociacao);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResult<List<OrdemDTO.Response.Ordem>>> listar(Long idInvestidor) {
+        var ordens = ordemRepository.buscarDoInvestidor(idInvestidor, PageRequest.of(0, LIMITE_LISTAGEM)).stream()
+                .map(OrdensUtil::paraResponse)
+                .toList();
+        return listaResult.resultSucesso(HttpStatus.OK, ordens);
     }
 
     @Override

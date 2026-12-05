@@ -1,24 +1,29 @@
 import api from './api'
-import carteiraMock from '@/mocks/carteiraMock.json'
 
 const carteiraService = {
   async obterCarteira() {
-    try {
-      const response = await api.get('/carteira')
-      return response.data
-    } catch (err) {
-      console.warn('[carteiraService] Backend indisponível ou endpoint /carteira não implementado. Utilizando dados simulados.', err?.message)
-      return carteiraMock.carteira
-    }
+    const response = await api.get('/mercado/investidores/me/ativos', { baseURL: '' })
+    const lista = Array.isArray(response.data?.dados) ? response.data.dados : []
+
+    return lista.map((ativo) => ({
+      ativoId: ativo.id ?? null,
+      ticker: ativo.codigo,
+      nome: ativo.nome,
+      quantidade: Number(ativo.quantidade ?? 0),
+      precoAtual: Number(ativo.precoAtual ?? 0),
+      quantidadeReservada: ativo.quantidadeReservada ?? null,
+      precoMedio: ativo.precoMedio ?? null,
+    }))
   },
 
   async obterSaldo() {
-    try {
-      const response = await api.get('/saldo')
-      return response.data
-    } catch (err) {
-      console.warn('[carteiraService] Backend indisponível ou endpoint /saldo não implementado. Utilizando dados simulados.', err?.message)
-      return carteiraMock.saldo
+    const response = await api.get('/mercado/investidores/me/saldo', { baseURL: '' })
+    const saldo = response.data?.dados ?? {}
+
+    return {
+      saldoCaixa: Number(saldo.saldoCaixa ?? 0),
+      saldoReservado: Number(saldo.saldoReservado ?? 0),
+      saldoDisponivel: Number(saldo.saldoDisponivel ?? 0),
     }
   },
 }

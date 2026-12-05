@@ -2,9 +2,12 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
+import { useCarteiraStore } from '@/stores/carteiraStore'
+import ordemService from '@/services/ordemService'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const carteiraStore = useCarteiraStore()
 
 const nomeUsuario = computed(() => authStore.nomeUsuario || 'Investidor')
 const primeiroNome = computed(() => nomeUsuario.value.split(' ')[0])
@@ -26,9 +29,20 @@ function atualizarRelogio() {
   dataAtual.value = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 }
 
+async function carregarResumo() {
+  await carteiraStore.carregarTudo()
+  try {
+    const ordens = await ordemService.listarOrdens()
+    ordensAbertas.value = ordens.filter((o) => o.status === 'PENDENTE').length
+  } catch (err) {
+    console.warn('[MenuPrincipal] Não foi possível carregar as ordens:', err?.message)
+  }
+}
+
 onMounted(() => {
   atualizarRelogio()
   clockInterval = setInterval(atualizarRelogio, 1000)
+  carregarResumo()
 })
 
 onUnmounted(() => {
@@ -37,12 +51,14 @@ onUnmounted(() => {
 
 const mercadoAberto = ref(true)
 
-const resumo = ref({
-  saldoCaixa: 10000.00,
-  patrimonioTotal: 10000.00,
-  totalAtivos: 0,
-  ordensAbertas: 0,
-})
+const ordensAbertas = ref(0)
+
+const resumo = computed(() => ({
+  saldoCaixa: carteiraStore.saldoCaixa,
+  patrimonioTotal: carteiraStore.patrimonioTotal,
+  totalAtivos: carteiraStore.totalAtivos,
+  ordensAbertas: ordensAbertas.value,
+}))
 
 const cotacoes = ref([
   { ticker: 'TEC3', nome: 'TechNova', preco: 50.00, variacao: 0.00 },
@@ -89,7 +105,7 @@ const menuCards = [
     descricao: 'Acompanhe suas ordens abertas, executadas e canceladas.',
     icone: 'list',
     cor: 'violet',
-    rota: null,
+    rota: '/minhas-ordens',
   },
   {
     id: 'historico',
@@ -97,7 +113,7 @@ const menuCards = [
     descricao: 'Consulte o histórico completo de negociações e transações realizadas.',
     icone: 'history',
     cor: 'amber',
-    rota: null,
+    rota: '/minhas-ordens?aba=negociacoes',
   },
 ]
 

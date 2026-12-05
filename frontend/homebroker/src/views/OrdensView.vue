@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { useOrdemStore } from '@/stores/ordemStore'
+import { situacaoOrdem } from '@/services/ordemService'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -219,12 +220,16 @@ onMounted(() => {
                 <span class="detail-value">{{ successData.quantidade }} ações</span>
               </div>
               <div class="detail-row">
-                <span class="detail-label">Preço</span>
+                <span class="detail-label">Executadas</span>
+                <span class="detail-value">{{ successData.quantidadeExecutada }} de {{ successData.quantidade }}</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Preço limite</span>
                 <span class="detail-value">{{ formatarMoeda(successData.preco) }}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Status</span>
-                <span class="detail-value detail-status">{{ successData.status || 'PENDENTE' }}</span>
+                <span class="detail-value detail-status" :class="`detail-status--${situacaoOrdem(successData).classe}`">{{ situacaoOrdem(successData).texto }}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Registrado em</span>
@@ -1197,6 +1202,9 @@ onMounted(() => {
   font-size: 0.75rem;
   letter-spacing: 0.04em;
 }
+
+.detail-status--executada { color: #34d399; background: rgba(16,185,129,0.1); border-color: rgba(16,185,129,0.25); }
+.detail-status--parcial { color: #22d3ee; background: rgba(6,182,212,0.1); border-color: rgba(6,182,212,0.25); }
 
 .btn-nova-ordem {
   display: inline-flex;

@@ -17,7 +17,12 @@ public final class InvestidoresUtil {
 
     public static InvestidorDTO.Response.Ativo paraResponse(Posicao posicao) {
         var ativo = posicao.getAtivo();
-        return new InvestidorDTO.Response.Ativo(ativo.getTicker(), ativo.getNome(), ativo.getPrecoAtual(),
-                posicao.getQuantidade());
+        return new InvestidorDTO.Response.Ativo(ativo.getId(), ativo.getTicker(), ativo.getNome(),
+                ativo.getPrecoAtual(), posicao.getQuantidade(), posicao.getQuantidadeReservada());
+    }
+
+    public static InvestidorDTO.Response.Saldo paraSaldo(Usuario usuario) {
+        return new InvestidorDTO.Response.Saldo(usuario.getSaldoCaixa(), usuario.getSaldoReservado(),
+                usuario.getSaldoCaixa().subtract(usuario.getSaldoReservado()));
     }
 }

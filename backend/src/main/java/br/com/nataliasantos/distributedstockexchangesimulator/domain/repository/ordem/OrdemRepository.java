@@ -3,6 +3,7 @@ package br.com.nataliasantos.distributedstockexchangesimulator.domain.repository
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.StatusOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.TipoOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ordem.Ordem;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,6 +17,14 @@ public interface OrdemRepository extends JpaRepository<Ordem, Long> {
             where ordem.id = :id and ordem.investidor.id = :investidorId
             """)
     Optional<Long> buscarAtivoDaOrdem(@Param("id") Long id, @Param("investidorId") Long investidorId);
+
+    @Query("""
+            select ordem from Ordem ordem
+            join fetch ordem.ativo
+            where ordem.investidor.id = :investidorId
+            order by ordem.id desc
+            """)
+    List<Ordem> buscarDoInvestidor(@Param("investidorId") Long investidorId, Pageable pagina);
 
     @Query("""
             select ordem from Ordem ordem

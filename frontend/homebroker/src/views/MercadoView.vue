@@ -3,8 +3,10 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { useOrdemStore } from '@/stores/ordemStore'
+import { situacaoOrdem } from '@/services/ordemService'
 import { useLivroOfertasStore } from '@/stores/livroOfertasStore'
 import LivroOfertas from '@/components/LivroOfertas.vue'
+import mercadoTempoReal from '@/services/mercadoTempoReal'
 
 const router = useRouter()
 const route = useRoute()
@@ -264,7 +266,11 @@ async function recarregarAtivos() {
 }
 
 let tickInterval = null
+let cancelarInscricao = null
 onMounted(async () => {
+  cancelarInscricao = mercadoTempoReal.inscrever((evento) => {
+    if (evento.tipo === 'MERCADO_ATUALIZADO' || evento.tipo === 'RECONECTADO') ordemStore.atualizarPrecos()
+  })
   gerarVariacoes()
   await recarregarAtivos()
   if (route.hash === '#livro-ofertas') {
@@ -278,6 +284,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   clearInterval(tickInterval)
+  cancelarInscricao?.()
 })
 </script>
 
@@ -549,12 +556,16 @@ onUnmounted(() => {
                 <span class="detail-value">{{ successData.quantidade }} ações</span>
               </div>
               <div class="detail-row">
-                <span class="detail-label">Preço</span>
+                <span class="detail-label">Executadas</span>
+                <span class="detail-value">{{ successData.quantidadeExecutada }} de {{ successData.quantidade }}</span>
+              </div>
+              <div class="detail-row">
+                <span class="detail-label">Preço limite</span>
                 <span class="detail-value">{{ formatarMoeda(successData.preco) }}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Status</span>
-                <span class="detail-status">{{ successData.status || 'PENDENTE' }}</span>
+                <span class="detail-status" :class="`detail-status--${situacaoOrdem(successData).classe}`">{{ situacaoOrdem(successData).texto }}</span>
               </div>
               <div class="detail-row">
                 <span class="detail-label">Em</span>
@@ -1310,6 +1321,9 @@ onUnmounted(() => {
   padding: 2px 8px;
   border-radius: 4px;
 }
+
+.detail-status--executada { color: #34d399; background: rgba(16,185,129,0.1); border-color: rgba(16,185,129,0.25); }
+.detail-status--parcial { color: #22d3ee; background: rgba(6,182,212,0.1); border-color: rgba(6,182,212,0.25); }
 
 .btn-nova-ordem {
   display: inline-flex;

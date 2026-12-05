@@ -247,7 +247,7 @@ function badgeStyle(ticker) {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="posicao in posicoes" :key="posicao.ativoId || posicao.ticker" class="ativo-row">
+                <tr v-for="posicao in posicoes" :key="posicao.ticker" class="ativo-row">
                   <td class="td-ativo">
                     <div class="ativo-info">
                       <div class="ativo-badge" :style="badgeStyle(posicao.ticker)">
@@ -264,19 +264,20 @@ function badgeStyle(ticker) {
                     <span class="valor-unidade">ações</span>
                   </td>
                   <td class="td-reservado">
-                    <span :class="posicao.quantidadeReservada > 0 ? 'reservado--ativo' : 'reservado--zero'">
-                      {{ posicao.quantidadeReservada || 0 }}
+                    <span v-if="posicao.quantidadeReservada == null" class="reservado--zero">—</span>
+                    <span v-else :class="posicao.quantidadeReservada > 0 ? 'reservado--ativo' : 'reservado--zero'">
+                      {{ posicao.quantidadeReservada }}
                     </span>
                   </td>
                   <td class="td-preco">
-                    {{ formatarMoeda(posicao.precoMedio || 0) }}
+                    {{ posicao.precoMedio == null ? '—' : formatarMoeda(posicao.precoMedio) }}
                   </td>
                   <td class="td-preco-atual">
-                    {{ formatarMoeda(posicao.precoAtual || posicao.precoMedio || 0) }}
+                    {{ formatarMoeda(posicao.precoAtual) }}
                   </td>
                   <td class="td-total">
                     <span class="valor-total">
-                      {{ formatarMoeda(posicao.quantidade * (posicao.precoAtual || posicao.precoMedio || 0)) }}
+                      {{ formatarMoeda(posicao.quantidade * posicao.precoAtual) }}
                     </span>
                   </td>
                 </tr>

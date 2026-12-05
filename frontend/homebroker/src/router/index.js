@@ -44,6 +44,12 @@ const routes = [
     component: () => import('@/views/OrdensView.vue'),
     meta: { title: 'Enviar Ordem — Home Broker', requiresAuth: true },
   },
+  {
+    path: '/minhas-ordens',
+    name: 'minhas-ordens',
+    component: () => import('@/views/MinhasOrdensView.vue'),
+    meta: { title: 'Minhas Ordens — Home Broker', requiresAuth: true },
+  },
 ]
 
 const router = createRouter({

@@ -16,6 +16,7 @@ const livro = computed(() => livroStore.livro)
 const compras = computed(() => livro.value.compras)
 const vendas = computed(() => livro.value.vendas)
 const vazio = computed(() => !compras.value.length && !vendas.value.length)
+const negociacoes = computed(() => livroStore.negociacoes)
 
 const maiorQuantidade = computed(() =>
   Math.max(1, ...compras.value.map((o) => o.quantidade), ...vendas.value.map((o) => o.quantidade))
@@ -32,7 +33,15 @@ function formatarMoeda(valor) {
 
 function formatarHora(data) {
   if (!data) return '—'
-  return data.toLocaleTimeString('pt-BR')
+  return new Date(data).toLocaleTimeString('pt-BR')
+}
+
+function direcaoNegocio(i) {
+  const proximo = negociacoes.value[i + 1]
+  if (!proximo) return ''
+  if (negociacoes.value[i].preco > proximo.preco) return 'negocio--alta'
+  if (negociacoes.value[i].preco < proximo.preco) return 'negocio--baixa'
+  return ''
 }
 
 function selecionarOferta(oferta, lado) {
@@ -179,6 +188,26 @@ onUnmounted(() => {
           <li v-if="!vendas.length" class="lado-vazio">Sem ofertas de venda</li>
         </ul>
       </div>
+    </div>
+
+    <div v-if="ativo && !livroStore.error" class="negocios">
+      <div class="negocios-header">
+        <span>Últimos negócios</span>
+        <span>{{ negociacoes.length }} {{ negociacoes.length === 1 ? 'negócio' : 'negócios' }}</span>
+      </div>
+      <div class="negocios-colunas">
+        <span>Horário</span>
+        <span>Qtd.</span>
+        <span>Preço</span>
+      </div>
+      <ul class="negocios-lista">
+        <li v-for="(negocio, i) in negociacoes" :key="negocio.id" class="negocio" :class="direcaoNegocio(i)">
+          <span class="negocio__hora">{{ formatarHora(negocio.executadaEm) }}</span>
+          <span class="negocio__qtd">{{ negocio.quantidade }}</span>
+          <span class="negocio__preco">{{ formatarMoeda(negocio.preco) }}</span>
+        </li>
+        <li v-if="!negociacoes.length" class="lado-vazio">Nenhum negócio executado neste ativo</li>
+      </ul>
     </div>
   </section>
 </template>
@@ -445,6 +474,67 @@ onUnmounted(() => {
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.negocios {
+  border-top: 1px solid rgba(148,163,184,0.07);
+  background: var(--bg-primary);
+}
+
+.negocios-header {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 20px 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.negocios-header span:last-child {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.negocios-colunas,
+.negocio {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  padding: 3px 20px;
+}
+
+.negocios-colunas {
+  padding-bottom: 6px;
+  font-size: 0.6rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.negocios-colunas span:not(:first-child),
+.negocio span:not(:first-child) {
+  text-align: right;
+}
+
+.negocios-lista {
+  list-style: none;
+  max-height: 140px;
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+
+.negocios-lista::-webkit-scrollbar { width: 4px; }
+.negocios-lista::-webkit-scrollbar-track { background: transparent; }
+.negocios-lista::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.15); border-radius: 4px; }
+
+.negocio {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.negocio__hora { color: var(--text-muted); }
+.negocio__qtd { color: var(--text-secondary); }
+.negocio__preco { color: var(--text-primary); font-weight: 600; }
+.negocio--alta .negocio__preco { color: #34d399; }
+.negocio--baixa .negocio__preco { color: #f87171; }
 
 @media (max-width: 860px) {
   .livro-lados { grid-template-columns: 1fr; }
