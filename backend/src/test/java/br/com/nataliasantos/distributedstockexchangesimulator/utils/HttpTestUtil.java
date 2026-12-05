@@ -13,12 +13,23 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 public final class HttpTestUtil implements AutoCloseable {
-    private final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+    private final CookieManager cookies;
+    private final HttpClient client;
     private final JsonMapper json = new JsonMapper();
     private final String baseUrl;
 
     public HttpTestUtil(int port) {
-        baseUrl = "http://localhost:" + port;
+        this(port, new CookieManager());
+    }
+
+    public HttpTestUtil(int port, CookieManager cookies) {
+        this.cookies = cookies;
+        this.client = HttpClient.newBuilder().cookieHandler(cookies).build();
+        this.baseUrl = "http://localhost:" + port;
+    }
+
+    public CookieManager cookies() {
+        return cookies;
     }
 
     public HttpResponse<String> enviar(String metodo, String caminho, Object corpo, JsonNode csrf) throws Exception {
