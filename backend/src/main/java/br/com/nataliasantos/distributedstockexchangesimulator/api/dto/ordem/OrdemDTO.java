@@ -23,7 +23,8 @@ public final class OrdemDTO {
     public static final class Response {
         private Response() {}
 
-        public record Ordem(Long id, Long investidor, Long ativo, TipoOrdem tipo,
-                            Integer quantidade, BigDecimal preco, StatusOrdem status, Instant dataHora) {}
+        public record Ordem(Long id, Long investidor, Long ativo, String codigoAtivo, TipoOrdem tipo,
+                            Integer quantidade, Integer quantidadeRestante, BigDecimal preco,
+                            StatusOrdem status, Instant dataHora) {}
     }
 }

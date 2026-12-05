@@ -10,9 +10,11 @@ import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.inv
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.investidores.utils.InvestidoresUtil;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.session.impl.SessionServiceImpl;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Comparator;
 import java.util.List;
@@ -29,6 +31,7 @@ public class InvestidoresServiceImpl implements InvestidoresService {
     private final PosicaoRepository posicaoRepository;
     private final ApiResultUtil<List<InvestidorDTO.Response.Investidor>> resultUtil;
     private final ApiResultUtil<List<InvestidorDTO.Response.Ativo>> ativosResult;
+    private final ApiResultUtil<InvestidorDTO.Response.Saldo> saldoResult;
 
     @Override
     public ResponseEntity<ApiResult<List<InvestidorDTO.Response.Investidor>>> consultar() {
@@ -60,5 +63,13 @@ public class InvestidoresServiceImpl implements InvestidoresService {
         }
 
         return ativosResult.resultSucesso(OK, ativos);
+    }
+
+    @Override
+    public ResponseEntity<ApiResult<InvestidorDTO.Response.Saldo>> consultarSaldo(String idSessao, Long idUsuario) {
+        var sessao = sessionService.consultar(idSessao, idUsuario);
+        var usuario = usuarioRepository.findById(sessao.idUsuario())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Investidor não encontrado"));
+        return saldoResult.resultSucesso(OK, InvestidoresUtil.paraSaldo(usuario));
     }
 }

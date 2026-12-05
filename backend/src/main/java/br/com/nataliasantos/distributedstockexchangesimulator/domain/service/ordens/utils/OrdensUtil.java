@@ -9,8 +9,8 @@ public final class OrdensUtil {
 
     public static OrdemDTO.Response.Ordem paraResponse(Ordem ordem) {
         return new OrdemDTO.Response.Ordem(ordem.getId(), ordem.getInvestidor().getId(),
-                ordem.getAtivo().getId(), ordem.getTipo(), ordem.getQuantidade(),
-                ordem.getPreco(), ordem.getStatus(), ordem.getDataHora());
+                ordem.getAtivo().getId(), ordem.getAtivo().getTicker(), ordem.getTipo(), ordem.getQuantidade(),
+                ordem.getQuantidadeRestante(), ordem.getPreco(), ordem.getStatus(), ordem.getDataHora());
     }
 
     public static OrderBook.Oferta paraOferta(Ordem ordem) {

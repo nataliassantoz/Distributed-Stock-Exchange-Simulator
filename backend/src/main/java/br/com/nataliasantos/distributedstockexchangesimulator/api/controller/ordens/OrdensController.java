@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.security.Principal;
+import java.util.List;
 
 @RestController
 @RequestMapping("/ordens")
@@ -22,6 +23,12 @@ public class OrdensController {
     public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> registrar(
             Principal principal, @Valid @RequestBody OrdemDTO.Request.Cadastro request) {
         return service.registrar(Long.valueOf(principal.getName()), request);
+    }
+
+    @GetMapping
+    @Operation(summary = "Lista as ordens do investidor autenticado, das mais recentes para as mais antigas")
+    public ResponseEntity<ApiResult<List<OrdemDTO.Response.Ordem>>> listar(Principal principal) {
+        return service.listar(Long.valueOf(principal.getName()));
     }
 
     @DeleteMapping("/{id}")

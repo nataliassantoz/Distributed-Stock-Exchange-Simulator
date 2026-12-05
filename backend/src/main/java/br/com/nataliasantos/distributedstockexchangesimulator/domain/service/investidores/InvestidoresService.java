@@ -10,4 +10,6 @@ public interface InvestidoresService {
     ResponseEntity<ApiResult<List<InvestidorDTO.Response.Investidor>>> consultar();
 
     ResponseEntity<ApiResult<List<InvestidorDTO.Response.Ativo>>> consultarAtivos(String idSessao, Long idUsuario);
+
+    ResponseEntity<ApiResult<InvestidorDTO.Response.Saldo>> consultarSaldo(String idSessao, Long idUsuario);
 }
