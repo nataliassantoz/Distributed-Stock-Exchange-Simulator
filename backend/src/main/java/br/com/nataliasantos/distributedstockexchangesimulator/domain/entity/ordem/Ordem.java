@@ -57,6 +57,9 @@ public class Ordem {
     @Column(name = "chave_idempotencia", length = 64, updatable = false)
     private String chaveIdempotencia;
 
+    @Column(length = 64, updatable = false)
+    private String rastreio;
+
     public Ordem(Usuario investidor, Ativo ativo, TipoOrdem tipo, Integer quantidade, BigDecimal preco,
                  long sequenciaChegada) {
         this.investidor = investidor;
@@ -72,6 +75,10 @@ public class Ordem {
 
     public void identificarEnvio(String chaveIdempotencia) {
         this.chaveIdempotencia = chaveIdempotencia;
+    }
+
+    public void rastrear(String rastreio) {
+        this.rastreio = rastreio;
     }
 
     public boolean mesmoConteudo(Long ativoId, TipoOrdem tipo, int quantidade, BigDecimal preco) {

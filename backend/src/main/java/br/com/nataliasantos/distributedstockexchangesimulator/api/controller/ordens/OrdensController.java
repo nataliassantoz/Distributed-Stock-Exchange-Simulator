@@ -34,6 +34,13 @@ public class OrdensController {
         return service.listar(Long.valueOf(principal.getName()));
     }
 
+    @GetMapping("/{id}/rastreamento")
+    @Operation(summary = "Reconstrói o ciclo de vida de uma ordem do investidor autenticado")
+    public ResponseEntity<ApiResult<OrdemDTO.Response.Rastreamento>> rastrear(
+            Principal principal, @PathVariable @Positive Long id) {
+        return service.rastrear(Long.valueOf(principal.getName()), id);
+    }
+
     @DeleteMapping("/{id}")
     @Operation(summary = "Cancela uma ordem pendente do investidor autenticado")
     public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> cancelar(

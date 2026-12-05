@@ -15,4 +15,6 @@ public interface OrdensService {
     ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> cancelar(Long idInvestidor, Long idOrdem);
 
     ResponseEntity<ApiResult<List<OrdemDTO.Response.Ordem>>> listar(Long idInvestidor);
+
+    ResponseEntity<ApiResult<OrdemDTO.Response.Rastreamento>> rastrear(Long idInvestidor, Long idOrdem);
 }

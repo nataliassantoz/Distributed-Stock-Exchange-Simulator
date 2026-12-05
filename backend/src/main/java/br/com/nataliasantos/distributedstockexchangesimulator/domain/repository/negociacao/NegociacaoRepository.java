@@ -40,4 +40,13 @@ public interface NegociacaoRepository extends JpaRepository<Negociacao, Long> {
             """)
     List<Negociacao> buscarDoInvestidorDesde(@Param("investidorId") Long investidorId,
                                              @Param("desde") Instant desde, Pageable pagina);
+
+    @Query("""
+            select negociacao from Negociacao negociacao
+            join fetch negociacao.ordemCompra compra
+            join fetch negociacao.ordemVenda venda
+            where compra.id = :ordemId or venda.id = :ordemId
+            order by negociacao.id
+            """)
+    List<Negociacao> buscarDaOrdem(@Param("ordemId") Long ordemId);
 }

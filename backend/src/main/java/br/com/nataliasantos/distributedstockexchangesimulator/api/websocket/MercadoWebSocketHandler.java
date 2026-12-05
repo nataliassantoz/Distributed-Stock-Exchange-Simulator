@@ -1,7 +1,10 @@
 package br.com.nataliasantos.distributedstockexchangesimulator.api.websocket;
 
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.mercado.EventoMercadoDTO;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.EtapaOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.MotivoDesconexao;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.MetricasMercado;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.RastroOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.session.Session;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.conexoes.ConexoesService;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.conexoes.ParametrosConexoes;
@@ -10,6 +13,7 @@ import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mer
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.MercadoAtualizado;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.OrdemAtualizada;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.session.impl.SessionServiceImpl;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,11 +53,20 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
     private final ConexoesService conexoesService;
     private final ParametrosConexoes parametros;
     private final JsonMapper json;
+    private final RastroOrdem rastro;
+    private final MetricasMercado metricas;
     private final ConcurrentMap<String, WebSocketSession> conexoes = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Instant> ultimoSinal = new ConcurrentHashMap<>();
     private final AtomicLong sequenciaMercado = new AtomicLong();
     private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("heartbeat-ws").daemon().factory());
+
+    @PostConstruct
+    public void registrarMetricas() {
+        metricas.observar(MetricasMercado.CONEXOES, "Conexões WebSocket abertas", this::conexoesAbertas);
+        metricas.observar(MetricasMercado.INVESTIDORES, "Investidores com ao menos uma conexão aberta",
+                this::investidoresConectados);
+    }
 
     @EventListener(ApplicationReadyEvent.class)
     public void iniciarMonitoramento() {
@@ -119,6 +132,14 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
         return conexoes.size();
     }
 
+    public long investidoresConectados() {
+        return conexoes.values().stream()
+                .map(this::idInvestidor)
+                .filter(Objects::nonNull)
+                .distinct()
+                .count();
+    }
+
     void verificarConexoes() {
         var limite = Instant.now().minus(parametros.toleranciaHeartbeat());
         for (var conexao : List.copyOf(conexoes.values())) {
@@ -143,7 +164,7 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
         var mensagem = new EventoMercadoDTO.MercadoAtualizado("MERCADO_ATUALIZADO",
                 sequenciaMercado.incrementAndGet(), evento.ativoId(), evento.codigoAtivo(), evento.precoAtual(),
                 Instant.now());
-        enviar(conexoesAtivas(), mensagem);
+        metricas.notificacao("mercado", enviar(conexoesAtivas(), mensagem));
     }
 
     @TransactionalEventListener
@@ -152,13 +173,21 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
                 .filter(conexao -> Objects.equals(idInvestidor(conexao), evento.investidorId()))
                 .toList();
         if (destino.isEmpty()) {
+            rastro.registrar(EtapaOrdem.CLIENTS_NOTIFIED, evento.rastreio(), evento.ordemId(), evento.investidorId(),
+                    evento.codigoAtivo(), RastroOrdem.detalhes("status", evento.status(), "conexoes", 0,
+                            "entregue", false, "observacao", "investidor desconectado; estado disponível na reconexão"));
             return;
         }
         var mensagem = new EventoMercadoDTO.OrdemAtualizada("ORDEM_ATUALIZADA", evento.ordemId(),
                 evento.ativoId(), evento.codigoAtivo(), evento.tipo(), evento.status(), evento.quantidade(),
                 evento.quantidadeRestante(), evento.quantidadeExecutadaAgora(), evento.precoExecucao(),
                 Instant.now());
-        enviar(destino, mensagem);
+        int entregues = enviar(destino, mensagem);
+        metricas.notificacao("ordem", entregues);
+        rastro.registrar(EtapaOrdem.CLIENTS_NOTIFIED, evento.rastreio(), evento.ordemId(), evento.investidorId(),
+                evento.codigoAtivo(), RastroOrdem.detalhes("status", evento.status(),
+                        "quantidadeExecutadaAgora", evento.quantidadeExecutadaAgora(), "conexoes", destino.size(),
+                        "entregues", entregues, "entregue", entregues > 0));
     }
 
     @TransactionalEventListener
@@ -172,11 +201,7 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
     }
 
     private void notificarInvestidoresConectados() {
-        var quantidade = conexoes.values().stream()
-                .map(this::idInvestidor)
-                .filter(Objects::nonNull)
-                .distinct()
-                .count();
+        var quantidade = investidoresConectados();
         enviar(List.copyOf(conexoes.values()),
                 new EventoMercadoDTO.InvestidoresConectados("INVESTIDORES_CONECTADOS", quantidade));
     }
@@ -195,16 +220,19 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
                 .toList();
     }
 
-    private void enviar(List<WebSocketSession> destino, Object evento) {
+    private int enviar(List<WebSocketSession> destino, Object evento) {
         var mensagem = new TextMessage(json.writeValueAsString(evento));
+        int entregues = 0;
         for (var conexao : destino) {
             try {
                 conexao.sendMessage(mensagem);
+                entregues++;
             } catch (IOException | RuntimeException erro) {
                 log.debug("Falha ao notificar conexão WebSocket {}", conexao.getId(), erro);
                 encerrar(conexao, CloseStatus.SERVER_ERROR, MotivoDesconexao.QUEDA_DE_REDE);
             }
         }
+        return entregues;
     }
 
     private Long idInvestidor(WebSocketSession conexao) {

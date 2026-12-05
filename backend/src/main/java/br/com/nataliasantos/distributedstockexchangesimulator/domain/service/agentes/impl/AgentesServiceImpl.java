@@ -1,5 +1,7 @@
 package br.com.nataliasantos.distributedstockexchangesimulator.domain.service.agentes.impl;
 
+import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.CorrelacaoFilter;
+import org.slf4j.MDC;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.ordem.OrdemDTO;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.simulacao.SimulacaoDTO;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResult;
@@ -171,6 +173,15 @@ public class AgentesServiceImpl implements AgentesService {
 
     @Override
     public void executarRodada(Long agenteId) {
+        MDC.put(CorrelacaoFilter.CHAVE_MDC, "AGENTE-" + agenteId + "-" + CorrelacaoFilter.novo().substring(0, 8));
+        try {
+            executarRodadaRastreada(agenteId);
+        } finally {
+            MDC.remove(CorrelacaoFilter.CHAVE_MDC);
+        }
+    }
+
+    private void executarRodadaRastreada(Long agenteId) {
         var rodada = leitura.execute(status -> montarRodada(agenteId));
         if (rodada == null) {
             return;
