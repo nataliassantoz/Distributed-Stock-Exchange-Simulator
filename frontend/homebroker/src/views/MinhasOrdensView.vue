@@ -4,6 +4,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { useMinhasOrdensStore } from '@/stores/minhasOrdensStore'
 import { situacaoOrdem } from '@/services/ordemService'
+import RastreamentoOrdem from '@/components/RastreamentoOrdem.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -14,6 +15,7 @@ const primeiroNome = computed(() => (authStore.nomeUsuario || 'Investidor').spli
 
 const aba = ref(route.query.aba === 'negociacoes' ? 'negociacoes' : 'ordens')
 const filtro = ref('TODAS')
+const ordemRastreada = ref(null)
 
 const filtros = [
   { id: 'TODAS', label: 'Todas' },
@@ -227,6 +229,7 @@ function badgeStyle(ticker) {
                   </td>
                   <td class="td-data">{{ formatarData(ordem.criadoEm) }}</td>
                   <td class="td-acao">
+                    <button class="btn-rastrear" :aria-label="`Rastrear ordem #${ordem.id}`" @click="ordemRastreada = ordem">Rastrear</button>
                     <button
                       v-if="podeCancelar(ordem)"
                       class="btn-cancelar"
@@ -287,6 +290,8 @@ function badgeStyle(ticker) {
         </template>
       </section>
     </main>
+
+    <RastreamentoOrdem v-if="ordemRastreada" :ordem="ordemRastreada" @fechar="ordemRastreada = null" />
   </div>
 </template>
 
@@ -1110,6 +1115,24 @@ function badgeStyle(ticker) {
 }
 
 .btn-cancelar:hover:not(:disabled) { background: rgba(239,68,68,0.1); }
+
+.td-acao { white-space: nowrap; }
+
+.btn-rastrear {
+  padding: 6px 12px;
+  margin-right: 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(14,165,233,0.3);
+  background: transparent;
+  color: #38bdf8;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.btn-rastrear:hover { background: rgba(14,165,233,0.1); }
 .btn-cancelar:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .header-right {

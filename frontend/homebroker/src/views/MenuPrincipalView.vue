@@ -138,6 +138,14 @@ const menuCards = [
     cor: 'rose',
     rota: '/simulacao',
   },
+  {
+    id: 'monitor',
+    titulo: 'Monitor do Sistema',
+    descricao: 'Acompanhe ordens processadas, latência, negociações e conexões em tempo real.',
+    icone: 'pulse',
+    cor: 'sky',
+    rota: '/monitor',
+  },
 ]
 
 function navegarPara(card) {
@@ -342,6 +350,9 @@ function hoverBorder(cor) {
               <svg v-if="card.icone === 'robot'" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                 <rect x="4" y="8" width="16" height="12" rx="2" />
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 8V4m-3 0h6M9 13h.01M15 13h.01M9 17h6" />
+              </svg>
+              <svg v-if="card.icone === 'pulse'" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h4l3-8 4 16 3-8h4" />
               </svg>
             </div>
 

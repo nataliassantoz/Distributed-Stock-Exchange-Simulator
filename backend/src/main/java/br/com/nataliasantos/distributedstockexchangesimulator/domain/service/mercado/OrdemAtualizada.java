@@ -7,5 +7,5 @@ import java.math.BigDecimal;
 
 public record OrdemAtualizada(Long investidorId, Long ordemId, Long ativoId, String codigoAtivo, TipoOrdem tipo,
                               StatusOrdem status, int quantidade, int quantidadeRestante,
-                              int quantidadeExecutadaAgora, BigDecimal precoExecucao) {
+                              int quantidadeExecutadaAgora, BigDecimal precoExecucao, String rastreio) {
 }

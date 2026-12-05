@@ -16,6 +16,7 @@ function paraOrdem(ordem, ticker) {
     preco: Number(ordem.preco),
     status: ordem.status,
     criadoEm: ordem.dataHora,
+    rastreio: ordem.rastreio ?? null,
   }
 }
 
@@ -81,6 +82,26 @@ const ordemService = {
     const response = await api.get('/ordens', { baseURL: '' })
     const lista = Array.isArray(response.data?.dados) ? response.data.dados : []
     return lista.map((ordem) => paraOrdem(ordem))
+  },
+
+  async rastrear(id) {
+    const response = await api.get(`/ordens/${id}/rastreamento`, { baseURL: '' })
+    const dados = response.data?.dados ?? {}
+    return {
+      ordemId: dados.ordemId,
+      rastreio: dados.rastreio,
+      ticker: dados.codigoAtivo,
+      tipo: dados.tipo,
+      status: dados.status,
+      origem: dados.origem,
+      etapas: (dados.etapas ?? []).map((etapa) => ({
+        momento: etapa.momento,
+        etapa: etapa.etapa,
+        descricao: etapa.descricao,
+        correlacaoId: etapa.correlacaoId,
+        detalhes: etapa.detalhes ?? {},
+      })),
+    }
   },
 
   async cancelarOrdem(id) {

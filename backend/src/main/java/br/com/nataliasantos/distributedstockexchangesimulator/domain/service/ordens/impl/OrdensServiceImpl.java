@@ -3,8 +3,11 @@ package br.com.nataliasantos.distributedstockexchangesimulator.domain.service.or
 import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.ordem.OrdemDTO;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResult;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResultUtil;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.EtapaOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.StatusOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.TipoOrdem;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.MetricasMercado;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.RastroOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.carteira.Posicao;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.negociacao.Negociacao;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ordem.Ordem;
@@ -29,6 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -36,6 +40,13 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class OrdensServiceImpl implements OrdensService {
     private static final int LIMITE_LISTAGEM = 100;
+    private static final String OPERACAO_REGISTRAR = "registrar";
+    private static final String OPERACAO_CANCELAR = "cancelar";
+    private static final String RESULTADO_ACEITA = "aceita";
+    private static final String RESULTADO_DUPLICADA = "duplicada";
+    private static final String RESULTADO_RECUSADA = "recusada";
+    private static final String RESULTADO_CANCELADA = "cancelada";
+    private static final String RESULTADO_ERRO = "erro";
     private static final String ENVIO_REPETIDO =
             "Esta ordem já havia sido registrada. Nenhuma ordem duplicada foi criada.";
 
@@ -48,6 +59,9 @@ public class OrdensServiceImpl implements OrdensService {
     private final ApplicationEventPublisher eventos;
     private final ApiResultUtil<OrdemDTO.Response.Ordem> resultUtil;
     private final ApiResultUtil<List<OrdemDTO.Response.Ordem>> listaResult;
+    private final ApiResultUtil<OrdemDTO.Response.Rastreamento> rastreamentoResult;
+    private final RastroOrdem rastro;
+    private final MetricasMercado metricas;
 
     @Override
     @Transactional
@@ -59,7 +73,31 @@ public class OrdensServiceImpl implements OrdensService {
     @Transactional
     public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> registrar(Long idInvestidor, OrdemDTO.Request.Cadastro request,
                                                                         String chaveIdempotencia) {
+        var amostra = metricas.iniciar();
+        var rastreio = RastroOrdem.novoRastreio();
+        rastro.registrar(EtapaOrdem.ORDER_RECEIVED, rastreio, null, idInvestidor, null, RastroOrdem.detalhes(
+                "ativoId", request.ativo(), "tipo", request.tipo(), "quantidade", request.quantidade(),
+                "preco", request.preco(), "chaveEnvio", chaveIdempotencia));
+        try {
+            var resposta = processarRegistro(idInvestidor, request, chaveIdempotencia, rastreio);
+            metricas.concluir(amostra, OPERACAO_REGISTRAR,
+                    resposta.getStatusCode() == HttpStatus.CREATED ? RESULTADO_ACEITA : RESULTADO_DUPLICADA);
+            return resposta;
+        } catch (ResponseStatusException erro) {
+            rastro.registrar(EtapaOrdem.ORDER_REJECTED, rastreio, null, idInvestidor, null, RastroOrdem.detalhes(
+                    "operacao", OPERACAO_REGISTRAR, "status", erro.getStatusCode().value(), "motivo", erro.getReason()));
+            metricas.concluir(amostra, OPERACAO_REGISTRAR, RESULTADO_RECUSADA);
+            throw erro;
+        } catch (RuntimeException erro) {
+            rastro.registrar(EtapaOrdem.ORDER_REJECTED, rastreio, null, idInvestidor, null, RastroOrdem.detalhes(
+                    "operacao", OPERACAO_REGISTRAR, "motivo", erro.getClass().getSimpleName()));
+            metricas.concluir(amostra, OPERACAO_REGISTRAR, RESULTADO_ERRO);
+            throw erro;
+        }
+    }
 
+    private ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> processarRegistro(
+            Long idInvestidor, OrdemDTO.Request.Cadastro request, String chaveIdempotencia, String rastreio) {
         var ativo = ativoRepository.buscarParaAtualizacao(request.ativo())
                 .orElseThrow(() ->
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
@@ -73,6 +111,8 @@ public class OrdensServiceImpl implements OrdensService {
                     throw new ResponseStatusException(HttpStatus.CONFLICT,
                             "Esta chave de envio já foi usada por outra ordem");
                 }
+                rastro.registrar(EtapaOrdem.ORDER_DUPLICATE, ordem, RastroOrdem.detalhes(
+                        "chaveEnvio", chaveIdempotencia, "rastreioDoReenvio", rastreio, "status", ordem.getStatus()));
                 return resultUtil.resultSucesso(HttpStatus.OK, ENVIO_REPETIDO, OrdensUtil.paraResponse(ordem));
             }
         }
@@ -81,6 +121,7 @@ public class OrdensServiceImpl implements OrdensService {
         var ordem = new Ordem(investidor, ativo, request.tipo(), quantidade, request.preco(),
                 ativo.proximaSequenciaOrdem());
         ordem.identificarEnvio(chaveIdempotencia);
+        ordem.rastrear(rastreio);
         ordem.ativarReserva();
 
         var negociacoes = matchingEngine.buscarCorrespondencias(ordem).stream()
@@ -104,19 +145,49 @@ public class OrdensServiceImpl implements OrdensService {
         }
 
         ordemRepository.save(ordem);
+        rastro.registrar(EtapaOrdem.RESERVE_CREATED, ordem, ordem.getTipo() == TipoOrdem.COMPRA
+                ? RastroOrdem.detalhes("valorReservado", ordem.getPreco().multiply(BigDecimal.valueOf(quantidade)))
+                : RastroOrdem.detalhes("acoesReservadas", quantidade));
+        rastro.registrar(EtapaOrdem.ORDER_REGISTERED, ordem, RastroOrdem.detalhes(
+                "tipo", ordem.getTipo(), "quantidade", quantidade, "preco", ordem.getPreco(),
+                "sequenciaChegada", ordem.getSequenciaChegada()));
+        if (!negociacoes.isEmpty()) {
+            rastro.registrar(EtapaOrdem.MATCH_FOUND, ordem, RastroOrdem.detalhes(
+                    "contrapartes", negociacoes.size(),
+                    "ordensContraparte", negociacoes.stream().map(negociacao -> contraparte(ordem, negociacao).getId()).toList()));
+        }
         negociacoes.forEach(this::executePartialMatch);
+        if (!negociacoes.isEmpty()) {
+            registrarSituacao(ordem);
+        }
+        if (ordem.getStatus() == StatusOrdem.PENDENTE) {
+            rastro.registrar(EtapaOrdem.ORDER_BOOKED, ordem, RastroOrdem.detalhes(
+                    "quantidadeRestante", ordem.getQuantidadeRestante(), "preco", ordem.getPreco()));
+        }
         eventos.publishEvent(new MercadoAtualizado(ativo.getId(), ativo.getTicker(), ativo.getPrecoAtual()));
         publicarOrdensAtualizadas(ordem, negociacoes);
         return resultUtil.resultSucesso(HttpStatus.CREATED, OrdensUtil.paraResponse(ordem));
+    }
+
+    private static Ordem contraparte(Ordem ordem, Negociacao negociacao) {
+        return ordem.getTipo() == TipoOrdem.COMPRA ? negociacao.getOrdemVenda() : negociacao.getOrdemCompra();
+    }
+
+    private void registrarSituacao(Ordem ordem) {
+        if (ordem.getStatus() == StatusOrdem.EXECUTADA) {
+            rastro.registrar(EtapaOrdem.ORDER_FILLED, ordem, RastroOrdem.detalhes("quantidade", ordem.getQuantidade()));
+        } else {
+            rastro.registrar(EtapaOrdem.ORDER_PARTIALLY_FILLED, ordem, RastroOrdem.detalhes(
+                    "executada", ordem.getQuantidade() - ordem.getQuantidadeRestante(),
+                    "quantidadeRestante", ordem.getQuantidadeRestante()));
+        }
     }
 
     private void publicarOrdensAtualizadas(Ordem entrante, List<Negociacao> negociacoes) {
         int executada = 0;
         var valor = BigDecimal.ZERO;
         for (var negociacao : negociacoes) {
-            var contraparte = entrante.getTipo() == TipoOrdem.COMPRA
-                    ? negociacao.getOrdemVenda() : negociacao.getOrdemCompra();
-            eventos.publishEvent(OrdensUtil.paraEvento(contraparte, negociacao.getQuantidade(),
+            eventos.publishEvent(OrdensUtil.paraEvento(contraparte(entrante, negociacao), negociacao.getQuantidade(),
                     negociacao.getPrecoExecucao()));
             executada += negociacao.getQuantidade();
             valor = valor.add(negociacao.getPrecoExecucao().multiply(BigDecimal.valueOf(negociacao.getQuantidade())));
@@ -161,6 +232,19 @@ public class OrdensServiceImpl implements OrdensService {
 
         ativo.setPrecoAtual(preco);
         negociacaoRepository.save(negociacao);
+        metricas.negociacao(quantidade, preco);
+        registrarNegociacao(compra, venda, negociacao);
+        registrarNegociacao(venda, compra, negociacao);
+    }
+
+    private void registrarNegociacao(Ordem ordem, Ordem outra, Negociacao negociacao) {
+        rastro.registrar(EtapaOrdem.TRADE_EXECUTED, ordem, RastroOrdem.detalhes(
+                "negociacaoId", negociacao.getId(), "quantidade", negociacao.getQuantidade(),
+                "precoExecucao", negociacao.getPrecoExecucao(), "ordemContraparte", outra.getId(),
+                "rastreioContraparte", outra.getRastreio()));
+        if (outra.getSequenciaChegada() > ordem.getSequenciaChegada()) {
+            registrarSituacao(ordem);
+        }
     }
 
     @Override
@@ -173,8 +257,51 @@ public class OrdensServiceImpl implements OrdensService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public ResponseEntity<ApiResult<OrdemDTO.Response.Rastreamento>> rastrear(Long idInvestidor, Long idOrdem) {
+        var ordem = ordemRepository.findById(idOrdem)
+                .filter(encontrada -> encontrada.getInvestidor().getId().equals(idInvestidor))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
+        var registros = ordem.getRastreio() == null ? List.<RastroOrdem.Registro>of() : rastro.doRastreio(ordem.getRastreio());
+        if (registros.isEmpty()) {
+            return rastreamentoResult.resultSucesso(HttpStatus.OK, rastreamento(ordem, "banco",
+                    OrdensUtil.etapasDoBanco(ordem, negociacaoRepository.buscarDaOrdem(ordem.getId()))));
+        }
+        var etapas = new ArrayList<OrdemDTO.Response.Etapa>();
+        boolean completo = registros.getFirst().etapa() == EtapaOrdem.ORDER_RECEIVED;
+        if (!completo) {
+            etapas.addAll(OrdensUtil.historicoAnterior(ordem, negociacaoRepository.buscarDaOrdem(ordem.getId()),
+                    registros));
+        }
+        registros.stream().map(OrdensUtil::paraEtapa).forEach(etapas::add);
+        return rastreamentoResult.resultSucesso(HttpStatus.OK,
+                rastreamento(ordem, completo ? "eventos" : "misto", etapas));
+    }
+
+    private static OrdemDTO.Response.Rastreamento rastreamento(Ordem ordem, String origem,
+                                                               List<OrdemDTO.Response.Etapa> etapas) {
+        return new OrdemDTO.Response.Rastreamento(ordem.getId(), ordem.getRastreio(), ordem.getAtivo().getTicker(),
+                ordem.getTipo(), ordem.getStatus(), origem, etapas);
+    }
+
+    @Override
     @Transactional
     public ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> cancelar(Long idInvestidor, Long idOrdem) {
+        var amostra = metricas.iniciar();
+        try {
+            var resposta = processarCancelamento(idInvestidor, idOrdem);
+            metricas.concluir(amostra, OPERACAO_CANCELAR, RESULTADO_CANCELADA);
+            return resposta;
+        } catch (ResponseStatusException erro) {
+            metricas.concluir(amostra, OPERACAO_CANCELAR, RESULTADO_RECUSADA);
+            throw erro;
+        } catch (RuntimeException erro) {
+            metricas.concluir(amostra, OPERACAO_CANCELAR, RESULTADO_ERRO);
+            throw erro;
+        }
+    }
+
+    private ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> processarCancelamento(Long idInvestidor, Long idOrdem) {
         var idAtivo = ordemRepository.buscarAtivoDaOrdem(idOrdem, idInvestidor)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
 
@@ -185,14 +312,25 @@ public class OrdensServiceImpl implements OrdensService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
 
         if (ordem.getStatus() != StatusOrdem.CANCELADA) {
+            rastro.registrar(EtapaOrdem.CANCEL_REQUESTED, ordem, RastroOrdem.detalhes(
+                    "status", ordem.getStatus(), "quantidadeRestante", ordem.getQuantidadeRestante()));
             if (ordem.getStatus() != StatusOrdem.PENDENTE || ordem.getQuantidadeRestante() <= 0) {
+                rastro.registrar(EtapaOrdem.ORDER_REJECTED, ordem, RastroOrdem.detalhes(
+                        "operacao", OPERACAO_CANCELAR, "status", HttpStatus.CONFLICT.value(),
+                        "motivo", "A ordem não está aberta para cancelamento"));
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "A ordem não está aberta para cancelamento");
             }
             if (ordem.isReservaAtiva()) {
                 liberarReserva(idInvestidor, idAtivo, ordem);
+                rastro.registrar(EtapaOrdem.RESERVE_RELEASED, ordem, ordem.getTipo() == TipoOrdem.COMPRA
+                        ? RastroOrdem.detalhes("valorLiberado",
+                                ordem.getPreco().multiply(BigDecimal.valueOf(ordem.getQuantidadeRestante())))
+                        : RastroOrdem.detalhes("acoesLiberadas", ordem.getQuantidadeRestante()));
                 eventos.publishEvent(new MercadoAtualizado(idAtivo, ativo.getTicker(), ativo.getPrecoAtual()));
             }
             ordem.cancelar();
+            rastro.registrar(EtapaOrdem.ORDER_CANCELLED, ordem, RastroOrdem.detalhes(
+                    "quantidadeCancelada", ordem.getQuantidadeRestante()));
             eventos.publishEvent(OrdensUtil.paraEvento(ordem, 0, null));
         }
 

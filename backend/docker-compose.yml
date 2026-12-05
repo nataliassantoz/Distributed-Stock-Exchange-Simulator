@@ -28,6 +28,7 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/stock_exchange
       DB_USER: stock_user
       DB_PASSWORD: ${POSTGRES_PASSWORD}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOG_FORMATO:-logstash}
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
