@@ -28,6 +28,17 @@ public interface OrdemRepository extends JpaRepository<Ordem, Long> {
 
     @Query("""
             select ordem from Ordem ordem
+            join fetch ordem.ativo
+            where ordem.investidor.id = :investidorId and ordem.status = :status
+            order by ordem.id
+            """)
+    List<Ordem> buscarDoInvestidorPorStatus(@Param("investidorId") Long investidorId,
+                                            @Param("status") StatusOrdem status);
+
+    Optional<Ordem> findByInvestidorIdAndChaveIdempotencia(Long investidorId, String chaveIdempotencia);
+
+    @Query("""
+            select ordem from Ordem ordem
             where ordem.ativo.id = :ativoId
               and ordem.status = :status
               and ordem.quantidadeRestante > 0

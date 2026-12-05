@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 public final class HttpTestUtil implements AutoCloseable {
@@ -33,8 +34,14 @@ public final class HttpTestUtil implements AutoCloseable {
     }
 
     public HttpResponse<String> enviar(String metodo, String caminho, Object corpo, JsonNode csrf) throws Exception {
+        return enviar(metodo, caminho, corpo, csrf, Map.of());
+    }
+
+    public HttpResponse<String> enviar(String metodo, String caminho, Object corpo, JsonNode csrf,
+                                       Map<String, String> cabecalhos) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create(baseUrl + caminho));
         if (csrf != null) builder.header(csrf.get("headerName").asString(), csrf.get("token").asString());
+        cabecalhos.forEach(builder::header);
         builder.header("Content-Type", "application/json").method(metodo, corpo == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(corpo)));
@@ -53,6 +60,6 @@ public final class HttpTestUtil implements AutoCloseable {
 
     @Override
     public void close() {
-        client.close();
+        client.shutdownNow();
     }
 }

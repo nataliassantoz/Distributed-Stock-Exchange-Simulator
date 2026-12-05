@@ -57,7 +57,7 @@ const ordemService = {
    * Payload esperado pelo backend (OrdemDTO.Request.Cadastro):
    * { ativo: Long, tipo: 'COMPRA'|'VENDA', quantidade: Integer, preco: BigDecimal }
    */
-  async enviarOrdem(payload) {
+  async enviarOrdem(payload, chaveEnvio) {
     const requestBody = {
       ativo: Number(payload.ativo),
       tipo: payload.tipo,
@@ -65,10 +65,16 @@ const ordemService = {
       preco: Number(Number(payload.preco).toFixed(2)),
     }
 
-    const response = await api.post('/ordens', requestBody, { baseURL: '' })
+    const headers = chaveEnvio ? { 'Idempotency-Key': chaveEnvio } : {}
+    const response = await api.post('/ordens', requestBody, { baseURL: '', headers })
     const ordem = paraOrdem(response.data?.dados ?? {}, payload.ticker)
+    const repetida = response.status === 200
 
-    return { ...ordem, mensagem: mensagemDoResultado(ordem) }
+    return {
+      ...ordem,
+      repetida,
+      mensagem: repetida ? `${response.data?.msgUsuario ?? 'Esta ordem já havia sido registrada.'} ${mensagemDoResultado(ordem)}` : mensagemDoResultado(ordem),
+    }
   },
 
   async listarOrdens() {
@@ -87,8 +93,8 @@ const ordemService = {
 
     if (!err?.response) {
       resultado.mensagem = err?.code === 'ECONNABORTED'
-        ? 'O servidor demorou para responder e a ordem pode ter sido registrada. Aguarde antes de reenviar.'
-        : 'Não foi possível se comunicar com o servidor. Verifique sua conexão e tente novamente.'
+        ? 'O servidor demorou para responder e a ordem pode ter sido registrada. Você pode reenviar a mesma ordem com segurança: ela não será duplicada.'
+        : 'Não foi possível confirmar o envio com o servidor. Verifique sua conexão e reenvie a mesma ordem: ela não será duplicada.'
       return resultado
     }
 
