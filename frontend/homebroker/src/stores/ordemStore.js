@@ -63,6 +63,17 @@ export const useOrdemStore = defineStore('ordem', () => {
     return true
   }
 
+  let envioPendente = null
+
+  function assinaturaDaOrdem(payload) {
+    return [payload.ativo, payload.tipo, Number(payload.quantidade), Number(payload.preco).toFixed(2)].join('|')
+  }
+
+  function novaChaveEnvio() {
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+  }
+
   /**
    * Envia uma ordem de compra ou venda.
    * @param {{ ativo: number|string, ticker?: string, tipo: 'COMPRA'|'VENDA', quantidade: number, preco: number }} payload
@@ -70,11 +81,15 @@ export const useOrdemStore = defineStore('ordem', () => {
   async function enviarOrdem(payload) {
     loading.value = true
     limparUltimaOrdem()
+    const assinatura = assinaturaDaOrdem(payload)
+    if (envioPendente?.assinatura !== assinatura) envioPendente = { assinatura, chave: novaChaveEnvio() }
     try {
-      const resultado = await ordemService.enviarOrdem(payload)
+      const resultado = await ordemService.enviarOrdem(payload, envioPendente.chave)
+      envioPendente = null
       ultimaOrdem.value = resultado
       return resultado
     } catch (err) {
+      if (err?.response) envioPendente = null
       const info = ordemService.interpretarErro(err)
       error.value = info.mensagem
       errosCampos.value = info.errosCampos

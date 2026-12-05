@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import mercadoTempoReal from '@/services/mercadoTempoReal'
+import conexaoService from '@/services/conexaoService'
 import { useCarteiraStore } from '@/stores/carteiraStore'
 
 const DURACAO_MS = 7000
@@ -48,9 +49,29 @@ export function mensagemDoEventoEconomico(evento) {
   }
 }
 
+export function mensagemDaRecuperacao(estado) {
+  const pendentes = estado.ordensPendentes.length
+  const partes = [
+    `saldo disponível de ${formatarMoeda(estado.saldo.saldoDisponivel)}`,
+    `${estado.carteira.length} ${estado.carteira.length === 1 ? 'ativo' : 'ativos'} na carteira`,
+    `${pendentes} ${pendentes === 1 ? 'ordem pendente' : 'ordens pendentes'}`,
+  ]
+  const negociadas = estado.negociacoes.reduce((total, n) => total + n.quantidade, 0)
+  const offline = estado.negociacoes.length
+    ? ` Enquanto você estava desconectado, ${estado.negociacoes.length} ${estado.negociacoes.length === 1 ? 'negociação foi executada' : 'negociações foram executadas'} (${negociadas} ${negociadas === 1 ? 'ação' : 'ações'}).`
+    : ' Nenhuma negociação sua ocorreu enquanto você estava desconectado.'
+  return {
+    titulo: 'Conexão restabelecida',
+    texto: `Estado recuperado: ${partes.join(', ')}.${offline}`,
+    tipo: 'recuperacao',
+    duracao: 12000,
+  }
+}
+
 export const useNotificacoesStore = defineStore('notificacoes', () => {
   const notificacoes = ref([])
   const sessaoExpirada = ref(false)
+  const ultimaRecuperacao = ref(null)
   let proximoId = 1
   let cancelarInscricao = null
   const timers = new Map()
@@ -64,7 +85,19 @@ export const useNotificacoesStore = defineStore('notificacoes', () => {
   function adicionar(notificacao) {
     const id = proximoId++
     notificacoes.value = [...notificacoes.value, { id, ...notificacao }].slice(-MAXIMO_VISIVEIS)
-    timers.set(id, setTimeout(() => remover(id), DURACAO_MS))
+    timers.set(id, setTimeout(() => remover(id), notificacao.duracao ?? DURACAO_MS))
+  }
+
+  async function recuperarEstado() {
+    try {
+      const estado = await conexaoService.recuperarEstado()
+      ultimaRecuperacao.value = estado
+      useCarteiraStore().aplicarRecuperacao(estado)
+      adicionar(mensagemDaRecuperacao(estado))
+    } catch (err) {
+      if (err?.response?.status === 401) sessaoExpirada.value = true
+      else useCarteiraStore().atualizarSilencioso()
+    }
   }
 
   function tratarEvento(evento) {
@@ -77,6 +110,8 @@ export const useNotificacoesStore = defineStore('notificacoes', () => {
       carteira.aplicarPreco(evento)
     } else if (evento.tipo === 'RESSINCRONIZAR') {
       carteira.atualizarSilencioso()
+    } else if (evento.tipo === 'RECONECTADO' && evento.aposQueda) {
+      recuperarEstado()
     } else if (evento.tipo === 'EVENTO_ECONOMICO') {
       adicionar(mensagemDoEventoEconomico(evento))
     } else if (evento.tipo === 'SESSAO_EXPIRADA') {
@@ -94,7 +129,8 @@ export const useNotificacoesStore = defineStore('notificacoes', () => {
     timers.forEach((timer) => clearTimeout(timer))
     timers.clear()
     notificacoes.value = []
+    ultimaRecuperacao.value = null
   }
 
-  return { notificacoes, sessaoExpirada, remover, iniciar, parar }
+  return { notificacoes, sessaoExpirada, ultimaRecuperacao, remover, iniciar, parar }
 })

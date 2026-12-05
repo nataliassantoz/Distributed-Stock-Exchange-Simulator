@@ -71,6 +71,11 @@ export const useCarteiraStore = defineStore('carteira', () => {
     if (novasPosicoes.status === 'fulfilled') posicoes.value = novasPosicoes.value
   }
 
+  function aplicarRecuperacao(estado) {
+    saldo.value = estado.saldo
+    posicoes.value = estado.carteira
+  }
+
   function aplicarPreco(evento) {
     const preco = Number(evento.precoAtual)
     if (evento.precoAtual == null || !Number.isFinite(preco)) return
@@ -94,6 +99,7 @@ export const useCarteiraStore = defineStore('carteira', () => {
     carregarCarteira,
     carregarTudo,
     atualizarSilencioso,
+    aplicarRecuperacao,
     aplicarPreco,
   }
 })
