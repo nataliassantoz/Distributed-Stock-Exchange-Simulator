@@ -5,6 +5,8 @@ import negociacaoService from '@/services/negociacaoService'
 import mercadoTempoReal from '@/services/mercadoTempoReal'
 import { useAuthStore } from '@/stores/authStore'
 
+const EVENTOS_DAS_ORDENS = ['ORDEM_ATUALIZADA', 'RECONECTADO', 'RESSINCRONIZAR']
+
 export const useMinhasOrdensStore = defineStore('minhasOrdens', () => {
   const ordens = ref([])
   const negociacoes = ref([])
@@ -69,7 +71,9 @@ export const useMinhasOrdensStore = defineStore('minhasOrdens', () => {
   function conectarTempoReal() {
     sessaoExpirada.value = false
     if (!cancelarInscricao) {
-      cancelarInscricao = mercadoTempoReal.inscrever(() => carregar({ silencioso: true }))
+      cancelarInscricao = mercadoTempoReal.inscrever((evento) => {
+        if (EVENTOS_DAS_ORDENS.includes(evento.tipo)) carregar({ silencioso: true })
+      })
     }
   }
 

@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
+import mercadoTempoReal from '@/services/mercadoTempoReal'
 import { useCarteiraStore } from '@/stores/carteiraStore'
 import ordemService from '@/services/ordemService'
 
@@ -39,7 +40,20 @@ async function carregarResumo() {
   }
 }
 
+async function contarOrdensAbertas() {
+  try {
+    const ordens = await ordemService.listarOrdens()
+    ordensAbertas.value = ordens.filter((o) => o.status === 'PENDENTE').length
+  } catch (err) {
+    console.warn('[MenuPrincipal] Não foi possível atualizar as ordens:', err?.message)
+  }
+}
+
+let cancelarInscricao = null
 onMounted(() => {
+  cancelarInscricao = mercadoTempoReal.inscrever((evento) => {
+    if (['ORDEM_ATUALIZADA', 'RECONECTADO', 'RESSINCRONIZAR'].includes(evento.tipo)) contarOrdensAbertas()
+  })
   atualizarRelogio()
   clockInterval = setInterval(atualizarRelogio, 1000)
   carregarResumo()
@@ -47,6 +61,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (clockInterval) clearInterval(clockInterval)
+  cancelarInscricao?.()
 })
 
 const mercadoAberto = ref(true)

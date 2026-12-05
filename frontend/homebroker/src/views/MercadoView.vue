@@ -19,6 +19,13 @@ const primeiroNome = computed(() => {
   return nome.split(' ')[0]
 })
 
+const tempoReal = computed(() => mercadoTempoReal.conectado.value)
+const textoConectados = computed(() => {
+  const quantidade = mercadoTempoReal.investidoresConectados.value
+  if (quantidade == null) return 'Ao vivo'
+  return `${quantidade} ${quantidade === 1 ? 'investidor conectado' : 'investidores conectados'}`
+})
+
 const ativos = computed(() => ordemStore.ativos)
 const loadingAtivos = computed(() => ordemStore.loadingAtivos)
 const erroAtivos = computed(() => ordemStore.erroAtivos)
@@ -269,7 +276,11 @@ let tickInterval = null
 let cancelarInscricao = null
 onMounted(async () => {
   cancelarInscricao = mercadoTempoReal.inscrever((evento) => {
-    if (evento.tipo === 'MERCADO_ATUALIZADO' || evento.tipo === 'RECONECTADO') ordemStore.atualizarPrecos()
+    if (evento.tipo === 'MERCADO_ATUALIZADO') {
+      if (!ordemStore.aplicarPreco(evento)) ordemStore.atualizarPrecos()
+    } else if (evento.tipo === 'RECONECTADO' || evento.tipo === 'RESSINCRONIZAR') {
+      ordemStore.atualizarPrecos()
+    }
   })
   gerarVariacoes()
   await recarregarAtivos()
@@ -301,9 +312,12 @@ onUnmounted(() => {
 
     <div class="market-statusbar">
       <div class="statusbar-inner">
-        <div class="statusbar-live">
+        <div class="statusbar-live" :class="{ 'statusbar-live--off': !tempoReal }">
           <span class="live-dot"></span>
           <span>Mercado Simulado</span>
+          <span class="statusbar-conectados">
+            {{ tempoReal ? textoConectados : 'Reconectando…' }}
+          </span>
         </div>
         <div class="statusbar-tickers">
           <span
@@ -829,6 +843,17 @@ onUnmounted(() => {
   color: #34d399;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.statusbar-live--off { color: #fbbf24; }
+.statusbar-live--off .live-dot { background: #fbbf24; }
+
+.statusbar-conectados {
+  padding-left: 8px;
+  margin-left: 2px;
+  border-left: 1px solid rgba(148,163,184,0.2);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .live-dot {

@@ -3,11 +3,13 @@ import { ref } from 'vue'
 const RECONEXAO_MAX_MS = 15000
 
 const conectado = ref(false)
+const investidoresConectados = ref(null)
 const ouvintes = new Set()
 
 let socket = null
 let tentativasReconexao = 0
 let timerReconexao = null
+let ultimaSequencia = null
 
 function urlTempoReal() {
   const protocolo = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -16,6 +18,25 @@ function urlTempoReal() {
 
 function notificar(evento) {
   ouvintes.forEach((ouvinte) => ouvinte(evento))
+}
+
+function conferirSequencia(evento) {
+  const sequencia = Number(evento.sequencia)
+  if (!Number.isFinite(sequencia)) return
+  const anterior = ultimaSequencia
+  ultimaSequencia = sequencia
+  if (anterior !== null && sequencia > anterior + 1) {
+    notificar({ tipo: 'RESSINCRONIZAR', perdidos: sequencia - anterior - 1 })
+  }
+}
+
+function tratarMensagem(evento) {
+  if (evento.tipo === 'INVESTIDORES_CONECTADOS') {
+    investidoresConectados.value = Number(evento.quantidade)
+  } else if (evento.tipo === 'MERCADO_ATUALIZADO') {
+    conferirSequencia(evento)
+  }
+  notificar(evento)
 }
 
 function conectar() {
@@ -27,21 +48,24 @@ function conectar() {
   conexao.onopen = () => {
     conectado.value = true
     tentativasReconexao = 0
+    ultimaSequencia = null
     notificar({ tipo: 'RECONECTADO' })
   }
 
   conexao.onmessage = (mensagem) => {
+    let evento
     try {
-      const evento = JSON.parse(mensagem.data)
-      if (evento?.tipo) notificar(evento)
+      evento = JSON.parse(mensagem.data)
     } catch {
       return
     }
+    if (evento?.tipo) tratarMensagem(evento)
   }
 
   conexao.onclose = () => {
     if (socket !== conexao) return
     conectado.value = false
+    investidoresConectados.value = null
     socket = null
     if (ouvintes.size === 0) return
     const espera = Math.min(1000 * 2 ** tentativasReconexao, RECONEXAO_MAX_MS)
@@ -54,9 +78,11 @@ function desconectar() {
   clearTimeout(timerReconexao)
   timerReconexao = null
   tentativasReconexao = 0
+  ultimaSequencia = null
   const conexao = socket
   socket = null
   conectado.value = false
+  investidoresConectados.value = null
   conexao?.close()
 }
 
@@ -72,5 +98,6 @@ function inscrever(ouvinte) {
 
 export default {
   conectado,
+  investidoresConectados,
   inscrever,
 }

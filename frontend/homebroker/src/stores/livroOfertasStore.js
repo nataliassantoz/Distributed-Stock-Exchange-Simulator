@@ -66,7 +66,9 @@ export const useLivroOfertasStore = defineStore('livroOfertas', () => {
 
   function tratarEvento(evento) {
     if (!ativoId.value) return
-    if (evento.tipo === 'RECONECTADO' || Number(evento.ativoId) === Number(ativoId.value)) {
+    const ressincronizar = evento.tipo === 'RECONECTADO' || evento.tipo === 'RESSINCRONIZAR'
+    const doAtivo = evento.tipo === 'MERCADO_ATUALIZADO' && Number(evento.ativoId) === Number(ativoId.value)
+    if (ressincronizar || doAtivo) {
       carregar(ativoId.value, { silencioso: true })
     }
   }

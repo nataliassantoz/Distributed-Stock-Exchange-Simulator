@@ -62,6 +62,23 @@ export const useCarteiraStore = defineStore('carteira', () => {
     }
   }
 
+  async function atualizarSilencioso() {
+    const [novoSaldo, novasPosicoes] = await Promise.allSettled([
+      carteiraService.obterSaldo(),
+      carteiraService.obterCarteira(),
+    ])
+    if (novoSaldo.status === 'fulfilled') saldo.value = novoSaldo.value
+    if (novasPosicoes.status === 'fulfilled') posicoes.value = novasPosicoes.value
+  }
+
+  function aplicarPreco(evento) {
+    const preco = Number(evento.precoAtual)
+    if (evento.precoAtual == null || !Number.isFinite(preco)) return
+    posicoes.value
+      .filter((p) => Number(p.ativoId) === Number(evento.ativoId))
+      .forEach((p) => { p.precoAtual = preco })
+  }
+
   return {
     saldo,
     posicoes,
@@ -76,5 +93,7 @@ export const useCarteiraStore = defineStore('carteira', () => {
     carregarSaldo,
     carregarCarteira,
     carregarTudo,
+    atualizarSilencioso,
+    aplicarPreco,
   }
 })
