@@ -1,12 +1,16 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { useOrdemStore } from '@/stores/ordemStore'
+import { useLivroOfertasStore } from '@/stores/livroOfertasStore'
+import LivroOfertas from '@/components/LivroOfertas.vue'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 const ordemStore = useOrdemStore()
+const livroStore = useLivroOfertasStore()
 
 const primeiroNome = computed(() => {
   const nome = authStore.nomeUsuario || 'Investidor'
@@ -170,6 +174,7 @@ async function enviarOrdem() {
       preco: Number(preco.value),
     })
     resetarFormulario()
+    livroStore.recarregar()
   } catch {
     formError.value = ordemStore.error
     Object.assign(erros.value, ordemStore.errosCampos)
@@ -179,6 +184,13 @@ async function enviarOrdem() {
   } finally {
     isSubmitting.value = false
   }
+}
+
+function usarPrecoDoLivro({ preco: precoOferta, tipo: tipoOferta }) {
+  tipo.value = tipoOferta
+  preco.value = precoOferta
+  erros.value.preco = ''
+  if (successData.value) novaOrdem()
 }
 
 function resetarFormulario() {
@@ -255,6 +267,10 @@ let tickInterval = null
 onMounted(async () => {
   gerarVariacoes()
   await recarregarAtivos()
+  if (route.hash === '#livro-ofertas') {
+    await nextTick()
+    document.getElementById('livro-ofertas')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   tickInterval = setInterval(() => {
     gerarVariacoes()
   }, 3000)
@@ -486,6 +502,8 @@ onUnmounted(() => {
             <span class="stat-value">{{ formatarMoeda(candles[candles.length - 1]?.close ?? 0) }}</span>
           </div>
         </div>
+
+        <LivroOfertas :ativo="ativoAtivo" @selecionar-preco="usarPrecoDoLivro" />
       </section>
 
       
@@ -1024,7 +1042,7 @@ onUnmounted(() => {
 .col-chart {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
   border-right: 1px solid rgba(148,163,184,0.07);
 }
 

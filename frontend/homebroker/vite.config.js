@@ -35,6 +35,10 @@ export default defineConfig({
       },
       '/ordens': proxyCompartilhado,
       '/mercado': proxyCompartilhado,
+      '/ws': {
+        target: BACKEND_URL,
+        ws: true,
+      },
     },
   },
 })
