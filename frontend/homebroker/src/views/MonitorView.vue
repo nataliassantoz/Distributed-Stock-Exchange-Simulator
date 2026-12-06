@@ -238,6 +238,18 @@ onUnmounted(() => clearInterval(temporizador))
           </article>
 
           <article class="painel">
+            <h2>Segurança</h2>
+            <dl class="lista">
+              <dt>Acesso a recursos de outro investidor</dt><dd :class="{ alerta: resumo.seguranca.acessosNegados > 0 }">{{ numero(resumo.seguranca.acessosNegados) }}</dd>
+              <dt>Campos não permitidos no corpo</dt><dd>{{ numero(resumo.seguranca.camposNaoPermitidos) }}</dd>
+              <dt>Requisições sem token CSRF válido</dt><dd>{{ numero(resumo.seguranca.csrfInvalidos) }}</dd>
+              <dt>Logins com senha incorreta</dt><dd>{{ numero(resumo.seguranca.loginsRecusados) }}</dd>
+              <dt>Logins bloqueados</dt><dd :class="{ alerta: resumo.seguranca.loginsBloqueados > 0 }">{{ numero(resumo.seguranca.loginsBloqueados) }}</dd>
+            </dl>
+            <p class="painel__nota">Tentativas rejeitadas desde o último reinício. Os detalhes ficam no log <code>mercado.seguranca</code>.</p>
+          </article>
+
+          <article class="painel">
             <h2>Servidor</h2>
             <dl class="lista">
               <dt>Tempo no ar</dt><dd>{{ duracao(resumo.tempoAtivoSegundos) }}</dd>

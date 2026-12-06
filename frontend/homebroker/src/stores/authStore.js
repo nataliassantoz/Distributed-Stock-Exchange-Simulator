@@ -3,6 +3,10 @@ import { ref, computed } from 'vue'
 import authService from '@/services/authService'
 
 export const useAuthStore = defineStore('auth', () => {
+  const SESSAO_ATIVA = 'authenticated'
+  if (localStorage.getItem('hb_token') && localStorage.getItem('hb_token') !== SESSAO_ATIVA) {
+    localStorage.setItem('hb_token', SESSAO_ATIVA)
+  }
   const token = ref(localStorage.getItem('hb_token') ?? null)
   const usuario = ref(
     localStorage.getItem('hb_usuario')
@@ -58,7 +62,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function _persistSession(data) {
     const session = data?.dados ?? data
-    token.value = session?.idSessao || 'authenticated'
+    token.value = SESSAO_ATIVA
     usuario.value = session?.usuario || session
     localStorage.setItem('hb_token', token.value)
     localStorage.setItem('hb_usuario', JSON.stringify(usuario.value))
