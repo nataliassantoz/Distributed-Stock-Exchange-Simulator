@@ -26,6 +26,27 @@ export const useCarteiraStore = defineStore('carteira', () => {
 
   const patrimonioTotal = computed(() => saldo.value.saldoCaixa + patrimonioEmAtivos.value)
 
+  const posicoesComCusto = computed(() => posicoes.value.filter((p) => p.precoMedio != null && p.quantidade > 0))
+
+  const custoTotal = computed(() =>
+    posicoesComCusto.value.reduce((total, p) => total + p.quantidade * p.precoMedio, 0)
+  )
+
+  const resultadoTotal = computed(() =>
+    posicoesComCusto.value.reduce((total, p) => total + p.quantidade * (p.precoAtual - p.precoMedio), 0)
+  )
+
+  const resultadoPercentual = computed(() =>
+    custoTotal.value > 0 ? (resultadoTotal.value / custoTotal.value) * 100 : null
+  )
+
+  function resultadoDaPosicao(posicao) {
+    if (posicao.precoMedio == null || posicao.quantidade <= 0) return null
+    const valor = posicao.quantidade * (posicao.precoAtual - posicao.precoMedio)
+    const percentual = posicao.precoMedio > 0 ? ((posicao.precoAtual - posicao.precoMedio) / posicao.precoMedio) * 100 : null
+    return { valor, percentual }
+  }
+
   async function carregarSaldo() {
     try {
       saldo.value = await carteiraService.obterSaldo()
@@ -95,6 +116,10 @@ export const useCarteiraStore = defineStore('carteira', () => {
     totalAtivos,
     patrimonioEmAtivos,
     patrimonioTotal,
+    custoTotal,
+    resultadoTotal,
+    resultadoPercentual,
+    resultadoDaPosicao,
     carregarSaldo,
     carregarCarteira,
     carregarTudo,

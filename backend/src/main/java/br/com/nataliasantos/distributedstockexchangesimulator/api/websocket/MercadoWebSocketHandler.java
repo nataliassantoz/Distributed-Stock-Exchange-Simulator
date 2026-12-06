@@ -12,6 +12,8 @@ import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.con
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.EventoEconomicoDisparado;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.MercadoAtualizado;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.OrdemAtualizada;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.OrdemRecusada;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.usuario.UsuarioRepository;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.session.impl.SessionServiceImpl;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -33,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -49,14 +52,18 @@ import java.util.stream.Collectors;
 public class MercadoWebSocketHandler extends TextWebSocketHandler {
     static final CloseStatus SEM_RESPOSTA = new CloseStatus(4000, "Sem resposta ao heartbeat");
 
+    public record Presenca(Long investidorId, String nome, Instant entrouEm) {}
+
     private final SessionServiceImpl sessoes;
     private final ConexoesService conexoesService;
     private final ParametrosConexoes parametros;
     private final JsonMapper json;
     private final RastroOrdem rastro;
     private final MetricasMercado metricas;
+    private final UsuarioRepository usuarios;
     private final ConcurrentMap<String, WebSocketSession> conexoes = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Instant> ultimoSinal = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Long, Presenca> sala = new ConcurrentHashMap<>();
     private final AtomicLong sequenciaMercado = new AtomicLong();
     private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("heartbeat-ws").daemon().factory());
@@ -94,6 +101,7 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
             } catch (RuntimeException erro) {
                 log.warn("Não foi possível registrar a conexão {}", conexao.getId(), erro);
             }
+            registrarEntrada(investidor);
         }
         notificarInvestidoresConectados();
     }
@@ -111,9 +119,10 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession conexao, CloseStatus status) {
         ultimoSinal.remove(conexao.getId());
-        registrarEncerramento(conexao.getId(), ConexoesUtil.motivo(status.getCode()), status);
+        var motivo = ConexoesUtil.motivo(status.getCode());
+        registrarEncerramento(conexao.getId(), motivo, status);
         if (conexoes.remove(conexao.getId()) != null) {
-            notificarInvestidoresConectados();
+            aposRemover(conexao, motivo);
         }
     }
 
@@ -270,7 +279,54 @@ public class MercadoWebSocketHandler extends TextWebSocketHandler {
             log.debug("Falha ao fechar conexão WebSocket {}", conexao.getId(), erro);
         }
         if (registrada != null) {
-            notificarInvestidoresConectados();
+            aposRemover(conexao, motivo);
+        }
+    }
+
+    public List<Presenca> participantes() {
+        return sala.values().stream().sorted(Comparator.comparing(Presenca::entrouEm)).toList();
+    }
+
+    @EventListener
+    public void notificar(OrdemRecusada evento) {
+        var destino = conexoes.values().stream()
+                .filter(conexao -> Objects.equals(idInvestidor(conexao), evento.investidorId()))
+                .toList();
+        if (destino.isEmpty()) {
+            return;
+        }
+        metricas.notificacao("ordem", enviar(destino, new EventoMercadoDTO.OrdemRecusada("ORDEM_RECUSADA",
+                evento.ativoId(), evento.tipo(), evento.quantidade(), evento.preco(), evento.status(), evento.motivo(),
+                evento.rastreio(), Instant.now())));
+    }
+
+    private void registrarEntrada(Long investidor) {
+        var nova = new Presenca(investidor, nomeDe(investidor), Instant.now());
+        if (sala.putIfAbsent(investidor, nova) == null) {
+            enviar(List.copyOf(conexoes.values()), new EventoMercadoDTO.SalaMercado("SALA_MERCADO", "ENTRADA",
+                    investidor, nova.nome(), null, sala.size(), nova.entrouEm()));
+        }
+    }
+
+    private void aposRemover(WebSocketSession conexao, MotivoDesconexao motivo) {
+        notificarInvestidoresConectados();
+        var investidor = idInvestidor(conexao);
+        if (investidor == null || conexoes.values().stream().anyMatch(outra -> investidor.equals(idInvestidor(outra)))) {
+            return;
+        }
+        var saiu = sala.remove(investidor);
+        if (saiu != null) {
+            enviar(List.copyOf(conexoes.values()), new EventoMercadoDTO.SalaMercado("SALA_MERCADO", "SAIDA",
+                    investidor, saiu.nome(), motivo.name(), sala.size(), Instant.now()));
+        }
+    }
+
+    private String nomeDe(Long investidor) {
+        try {
+            return usuarios.findById(investidor).map(usuario -> usuario.getNome()).orElse("Investidor " + investidor);
+        } catch (RuntimeException erro) {
+            log.debug("Não foi possível obter o nome do investidor {}", investidor, erro);
+            return "Investidor " + investidor;
         }
     }
 }

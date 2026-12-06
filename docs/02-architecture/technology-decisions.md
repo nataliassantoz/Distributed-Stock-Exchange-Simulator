@@ -22,7 +22,7 @@ Registrar as tecnologias usadas no Distributed Stock Exchange Simulator e o moti
 | Build | Maven (wrapper incluído) | Build, testes (Surefire) e integração (Failsafe, perfil `integration`) |
 | Banco | PostgreSQL 17 | Fonte oficial do estado; transações e locks de linha |
 | ORM | Spring Data JPA + Hibernate | Entidades e repositórios; `PESSIMISTIC_WRITE` nos locks |
-| Migrações | Flyway | V1 a V10; o Hibernate só valida o esquema |
+| Migrações | Flyway | V1 a V11; o Hibernate só valida o esquema |
 | Sessões | Spring Session JDBC | Sessões no banco, que sobrevivem a reinícios |
 | Segurança | Spring Security | Sessão por cookie, CSRF, BCrypt e controle de acesso |
 | Tempo real | WebSocket (Spring) | Canal `/ws/mercado` com heartbeat |

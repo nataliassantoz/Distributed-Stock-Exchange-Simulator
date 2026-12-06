@@ -9,6 +9,7 @@ const estado = ref('desligado')
 const tentativa = ref(0)
 const proximaTentativaEm = ref(null)
 const desconectadoEm = ref(null)
+const naSala = ref(true)
 const ouvintes = new Set()
 
 let socket = null
@@ -17,13 +18,14 @@ let timerReconexao = null
 let ultimaSequencia = null
 let jaConectou = false
 let monitorandoRede = false
+let saiuDaSalaEm = null
 
 function navegadorOnline() {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
 function aoFicarOffline() {
-  if (ouvintes.size === 0) return
+  if (ouvintes.size === 0 || !naSala.value) return
   estado.value = 'offline'
   if (!desconectadoEm.value) desconectadoEm.value = new Date()
   clearTimeout(timerReconexao)
@@ -36,7 +38,7 @@ function aoFicarOffline() {
 }
 
 function aoVoltarOnline() {
-  if (ouvintes.size === 0) return
+  if (ouvintes.size === 0 || !naSala.value) return
   reconectarAgora()
 }
 
@@ -96,7 +98,7 @@ async function agendarReconexao(abriu) {
     if (ouvintes.size > 0) notificar({ tipo: 'SESSAO_EXPIRADA' })
     return
   }
-  if (ouvintes.size === 0 || socket) return
+  if (ouvintes.size === 0 || socket || !naSala.value) return
   if (!navegadorOnline()) {
     estado.value = 'offline'
     return
@@ -110,7 +112,7 @@ async function agendarReconexao(abriu) {
 }
 
 function reconectarAgora() {
-  if (ouvintes.size === 0 || (socket && socket.readyState <= WebSocket.OPEN)) return
+  if (ouvintes.size === 0 || !naSala.value || (socket && socket.readyState <= WebSocket.OPEN)) return
   clearTimeout(timerReconexao)
   timerReconexao = null
   tentativasReconexao = 0
@@ -118,7 +120,7 @@ function reconectarAgora() {
 }
 
 function conectar() {
-  if (socket && socket.readyState <= WebSocket.OPEN) return
+  if (!naSala.value || (socket && socket.readyState <= WebSocket.OPEN)) return
   monitorarRede()
   timerReconexao = null
   proximaTentativaEm.value = null
@@ -130,8 +132,9 @@ function conectar() {
 
   conexao.onopen = () => {
     abriu = true
-    const aposQueda = jaConectou
-    const foraDesde = desconectadoEm.value
+    const aposQueda = jaConectou || saiuDaSalaEm !== null
+    const foraDesde = desconectadoEm.value ?? saiuDaSalaEm
+    saiuDaSalaEm = null
     jaConectou = true
     conectado.value = true
     estado.value = 'conectado'
@@ -164,7 +167,36 @@ function conectar() {
   }
 }
 
+function sairDaSala() {
+  if (!naSala.value) return
+  naSala.value = false
+  saiuDaSalaEm = new Date()
+  clearTimeout(timerReconexao)
+  timerReconexao = null
+  tentativasReconexao = 0
+  ultimaSequencia = null
+  estado.value = 'fora-da-sala'
+  tentativa.value = 0
+  proximaTentativaEm.value = null
+  desconectadoEm.value = null
+  const conexao = socket
+  socket = null
+  conectado.value = false
+  investidoresConectados.value = null
+  conexao?.close(1000, 'Saiu da sala')
+  notificar({ tipo: 'SAIU_DA_SALA' })
+}
+
+function entrarNaSala() {
+  if (naSala.value) return
+  naSala.value = true
+  jaConectou = false
+  if (ouvintes.size > 0) conectar()
+}
+
 function desconectar() {
+  naSala.value = true
+  saiuDaSalaEm = null
   clearTimeout(timerReconexao)
   timerReconexao = null
   tentativasReconexao = 0
@@ -199,6 +231,9 @@ export default {
   tentativa,
   proximaTentativaEm,
   desconectadoEm,
+  naSala,
   inscrever,
   reconectarAgora,
+  sairDaSala,
+  entrarNaSala,
 }

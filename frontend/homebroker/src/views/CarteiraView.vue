@@ -25,6 +25,8 @@ const posicoes = computed(() => carteiraStore.posicoes)
 const totalAtivos = computed(() => carteiraStore.totalAtivos)
 const patrimonioEmAtivos = computed(() => carteiraStore.patrimonioEmAtivos)
 const patrimonioTotal = computed(() => carteiraStore.patrimonioTotal)
+const resultadoTotal = computed(() => carteiraStore.resultadoTotal)
+const resultadoPercentual = computed(() => carteiraStore.resultadoPercentual)
 
 async function carregarDados() {
   isLoading.value = true
@@ -50,6 +52,24 @@ onMounted(() => {
 
 function formatarMoeda(valor) {
   return Number(valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+}
+
+function formatarResultado(valor) {
+  const texto = formatarMoeda(Math.abs(valor))
+  if (Math.abs(valor) < 0.005) return texto
+  return `${valor > 0 ? '+' : '−'} ${texto}`
+}
+
+function formatarPercentual(valor) {
+  if (valor == null || !Number.isFinite(valor)) return ''
+  const texto = `${Math.abs(valor).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+  if (Math.abs(valor) < 0.005) return texto
+  return `${valor > 0 ? '+' : '−'}${texto}`
+}
+
+function classeResultado(valor) {
+  if (valor == null || Math.abs(valor) < 0.005) return 'resultado--neutro'
+  return valor > 0 ? 'resultado--lucro' : 'resultado--prejuizo'
 }
 
 function voltarAoMenu() {
@@ -204,6 +224,14 @@ function badgeStyle(ticker) {
               <span class="patrimonio-value patrimonio-value--count">{{ totalAtivos }}</span>
             </div>
             <div class="patrimonio-divider"></div>
+            <div class="patrimonio-item">
+              <span class="patrimonio-label">Lucro/prejuízo da carteira</span>
+              <span class="patrimonio-value" :class="classeResultado(resultadoTotal)">
+                {{ formatarResultado(resultadoTotal) }}
+                <small v-if="resultadoPercentual != null" class="resultado-percentual">{{ formatarPercentual(resultadoPercentual) }}</small>
+              </span>
+            </div>
+            <div class="patrimonio-divider"></div>
             <div class="patrimonio-item patrimonio-item--highlight">
               <span class="patrimonio-label">Patrimônio total</span>
               <span class="patrimonio-value patrimonio-value--total">{{ formatarMoeda(patrimonioTotal) }}</span>
@@ -244,6 +272,7 @@ function badgeStyle(ticker) {
                   <th class="th-preco">Preço Médio</th>
                   <th class="th-preco-atual">Preço Atual</th>
                   <th class="th-total">Valor Total</th>
+                  <th class="th-resultado">Lucro/Prejuízo</th>
                 </tr>
               </thead>
               <tbody>
@@ -279,6 +308,17 @@ function badgeStyle(ticker) {
                     <span class="valor-total">
                       {{ formatarMoeda(posicao.quantidade * posicao.precoAtual) }}
                     </span>
+                  </td>
+                  <td class="td-resultado">
+                    <template v-if="carteiraStore.resultadoDaPosicao(posicao)">
+                      <span class="valor-principal" :class="classeResultado(carteiraStore.resultadoDaPosicao(posicao).valor)">
+                        {{ formatarResultado(carteiraStore.resultadoDaPosicao(posicao).valor) }}
+                      </span>
+                      <span class="valor-unidade" :class="classeResultado(carteiraStore.resultadoDaPosicao(posicao).valor)">
+                        {{ formatarPercentual(carteiraStore.resultadoDaPosicao(posicao).percentual) }}
+                      </span>
+                    </template>
+                    <span v-else class="reservado--zero">—</span>
                   </td>
                 </tr>
               </tbody>
@@ -779,7 +819,8 @@ function badgeStyle(ticker) {
 .th-reservado,
 .th-preco,
 .th-preco-atual,
-.th-total {
+.th-total,
+.th-resultado {
   text-align: right;
 }
 
@@ -807,7 +848,8 @@ function badgeStyle(ticker) {
 .td-reservado,
 .td-preco,
 .td-preco-atual,
-.td-total {
+.td-total,
+.td-resultado {
   text-align: right;
 }
 
@@ -881,6 +923,33 @@ function badgeStyle(ticker) {
   color: #34d399;
 }
 
+.td-resultado {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.td-resultado .valor-unidade {
+  display: block;
+}
+
+.resultado--lucro {
+  color: #34d399;
+}
+
+.resultado--prejuizo {
+  color: #f87171;
+}
+
+.resultado--neutro {
+  color: var(--text-secondary, #94a3b8);
+}
+
+.resultado-percentual {
+  margin-left: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 @media (max-width: 1024px) {
   .saldo-grid {
     grid-template-columns: 1fr;
@@ -924,7 +993,7 @@ function badgeStyle(ticker) {
   }
 
   .ativos-table {
-    min-width: 640px;
+    min-width: 760px;
   }
 }
 </style>

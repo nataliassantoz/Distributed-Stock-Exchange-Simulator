@@ -296,7 +296,7 @@ public class AgentesServiceImpl implements AgentesService {
             int quantidade = (int) Math.min(parametros.acoesIniciais(), livres);
             if (quantidade > 0) {
                 var posicao = new Posicao(usuario, ativo);
-                posicao.creditar(quantidade);
+                posicao.creditar(quantidade, ativo.getPrecoAtual());
                 posicaoRepository.save(posicao);
             }
         }

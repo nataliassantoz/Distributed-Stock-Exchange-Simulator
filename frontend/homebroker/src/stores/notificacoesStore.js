@@ -3,6 +3,8 @@ import { ref } from 'vue'
 import mercadoTempoReal from '@/services/mercadoTempoReal'
 import conexaoService from '@/services/conexaoService'
 import { useCarteiraStore } from '@/stores/carteiraStore'
+import { useOrdemStore } from '@/stores/ordemStore'
+import { useAuthStore } from '@/stores/authStore'
 
 const DURACAO_MS = 7000
 const MAXIMO_VISIVEIS = 4
@@ -38,6 +40,30 @@ export function mensagemDaOrdem(evento) {
     texto: `${lado === 'compra' ? 'Compra' : 'Venda'} de ${executadaAgora} ${ativo}${preco}. Restam ${evento.quantidadeRestante} no livro.`,
     tipo: lado,
   }
+}
+
+export function mensagemDaRecusa(evento, codigoAtivo) {
+  const lado = evento.lado === 'VENDA' ? 'venda' : 'compra'
+  const ativo = codigoAtivo ?? `ativo ${evento.ativoId}`
+  const quantidade = Number(evento.quantidade)
+  const preco = evento.preco != null ? ` a ${formatarMoeda(evento.preco)}` : ''
+  return {
+    titulo: 'Ordem recusada',
+    texto: `Sua ordem de ${lado} de ${quantidade} ${ativo}${preco} foi recusada: ${evento.motivo ?? 'operação não permitida'}.`,
+    tipo: 'recusada',
+    duracao: 9000,
+  }
+}
+
+const SAIDAS_POR_FALHA = ['QUEDA_DE_REDE', 'SEM_RESPOSTA', 'ERRO', 'SESSAO_INVALIDA']
+
+export function mensagemDaSala(evento) {
+  const presentes = `${evento.presentes} ${Number(evento.presentes) === 1 ? 'investidor' : 'investidores'} na sala`
+  if (evento.evento === 'ENTRADA') {
+    return { titulo: 'Entrou na sala', texto: `${evento.nome} entrou na sala do mercado. ${presentes}.`, tipo: 'sala', duracao: 5000 }
+  }
+  const como = SAIDAS_POR_FALHA.includes(evento.motivo) ? 'perdeu a conexão e saiu' : 'saiu'
+  return { titulo: 'Saiu da sala', texto: `${evento.nome} ${como} da sala do mercado. ${presentes}.`, tipo: 'sala', duracao: 5000 }
 }
 
 export function mensagemDoEventoEconomico(evento) {
@@ -114,6 +140,11 @@ export const useNotificacoesStore = defineStore('notificacoes', () => {
       recuperarEstado()
     } else if (evento.tipo === 'EVENTO_ECONOMICO') {
       adicionar(mensagemDoEventoEconomico(evento))
+    } else if (evento.tipo === 'ORDEM_RECUSADA') {
+      const ativo = useOrdemStore().ativos.find((a) => Number(a.id) === Number(evento.ativoId))
+      adicionar(mensagemDaRecusa(evento, ativo?.ticker))
+    } else if (evento.tipo === 'SALA_MERCADO') {
+      if (Number(evento.investidorId) !== Number(useAuthStore().usuario?.id)) adicionar(mensagemDaSala(evento))
     } else if (evento.tipo === 'SESSAO_EXPIRADA') {
       sessaoExpirada.value = true
     }

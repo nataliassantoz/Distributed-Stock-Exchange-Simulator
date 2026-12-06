@@ -48,7 +48,7 @@ export const useOrdemStore = defineStore('ordem', () => {
       const atualizados = await ordemService.listarAtivos()
       atualizados.forEach((novo) => {
         const atual = ativos.value.find((a) => a.id === novo.id && a.ticker === novo.ticker)
-        if (atual) atual.precoAtual = novo.precoAtual
+        if (atual) Object.assign(atual, novo)
       })
     } catch (err) {
       console.warn('[OrdemStore] Não foi possível atualizar os preços:', err?.message)

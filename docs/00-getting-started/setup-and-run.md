@@ -55,13 +55,15 @@ O script cria TEC3, ENE3 e FIN3 (os ativos de [Ativos e investidores](../01-busi
 
 | Tela | O que mostra |
 | --- | --- |
-| Menu principal | Saldo, patrimônio, quantidade de ativos e de ordens, e cotações |
-| Mercado | Preço e variação de cada ativo, gráfico, livro de ofertas com as melhores compra e venda, envio rápido de ordens e investidores conectados |
+| Menu principal | Saldo, patrimônio, quantidade de ativos e de ordens, e cotações atuais com a variação desde a abertura |
+| Mercado | Preço, variação desde a abertura e volume negociado de cada ativo; gráfico das últimas negociações reais com a quantidade de cada uma; livro de ofertas; envio rápido de ordens; sala do mercado com quem está presente e o botão **Sair da sala** / **Entrar na sala** |
 | Enviar ordem | Formulário completo de compra ou venda, com o saldo e as ações disponíveis |
-| Carteira | Saldo em caixa, reservado e disponível; posições com quantidade, reserva, preço atual e valor total |
+| Carteira | Saldo em caixa, reservado e disponível; lucro/prejuízo total; posições com quantidade, reserva, preço médio, preço atual, valor total e lucro/prejuízo em R$ e % |
 | Minhas ordens | Ordens com status, cancelamento e rastreamento do ciclo de vida |
 | Agentes e Eventos | Iniciar ou parar os agentes, ver as decisões deles e disparar eventos econômicos |
 | Monitor do Sistema | Ordens, latências, negociações, conexões, recursos do servidor e bloqueios de segurança |
+
+Em qualquer tela chegam notificações em tempo real: ordem executada, ordem recusada (com o motivo, em todas as abas do investidor), evento econômico e entrada ou saída de outro investidor da sala do mercado. Quem sai da sala para de receber o tempo real até entrar de novo; ao voltar, o Home Broker recupera saldo, carteira e ordens do banco.
 
 ## 5. Preparar investidores para a demonstração
 

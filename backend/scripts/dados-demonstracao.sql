@@ -9,8 +9,8 @@ UPDATE usuario
 SET saldo_caixa = GREATEST(saldo_caixa, :saldo)
 WHERE email = lower(:'email') AND tipo = 'HUMANO';
 
-INSERT INTO posicao (usuario_id, ativo_id, quantidade)
-SELECT u.id, a.id, :acoes
+INSERT INTO posicao (usuario_id, ativo_id, quantidade, preco_medio)
+SELECT u.id, a.id, :acoes, a.preco_atual
 FROM usuario u
 CROSS JOIN ativo a
 WHERE u.email = lower(:'email') AND u.tipo = 'HUMANO'

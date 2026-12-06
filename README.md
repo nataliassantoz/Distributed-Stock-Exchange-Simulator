@@ -220,7 +220,7 @@ docs/
 │   ├── consistency-model.md      Transações, locks, idempotência e eventos após o commit
 │   └── fault-tolerance.md        Desconexão, reconexão, reinício e recuperação
 ├── 03-database/
-│   └── der.md                    Modelo de dados (migrations V1 a V10)
+│   └── der.md                    Modelo de dados (migrations V1 a V11)
 ├── 04-api/
 │   └── api-specification.md      Rotas REST e mensagens WebSocket
 ├── 04-trading/
@@ -311,7 +311,7 @@ Esse fluxo garante rastreabilidade completa entre os requisitos e os artefatos p
 | Recuperação de estado | `GET /api/conexoes/recuperacao` em `REPEATABLE_READ`; idempotência no envio de ordens |
 | Observabilidade | `correlacaoId`, `rastreio` por ordem, logs JSON, métricas e Monitor do Sistema |
 | Segurança | Dono vem da sessão, 404 para recurso alheio, CSRF, cookie `HttpOnly`, limite de login e auditoria |
-| Testes de concorrência e carga | `ConcorrenciaTest` e `CargaTest` com 5 e 20 participantes |
+| Testes de concorrência e carga | `ConcorrenciaTest` e `CargaTest` com 5, 20, 50, 100 e 200 participantes |
 
 ---
 
@@ -349,13 +349,13 @@ Relação entre os requisitos, os milestones, as issues de implementação, os a
 |----|-----------|------------|------------|------------|------------|------------|------------|
 | R1 | Múltiplos clientes | Pelo menos dois investidores devem poder operar simultaneamente. | M4 | #15, #16 | `SessionController`, `SessionServiceImpl`, `InvestidoresController` | `SessionTest`, `SincronizacaoClientesTest`, [multi-client-test.md](docs/05-tests/multi-client-test.md) (#18) | ✅ |
 | R2 | Autenticação | Cada investidor deve possuir uma sessão identificável. | M3 | #11 | `AutenticacaoController`, `AutenticacaoService`, Spring Session JDBC | `AutenticacaoTest`, `SessionServiceImplTest` | ✅ |
-| R3 | Home Broker | Investidor deve interagir através de uma interface web. | M5 | #19 | `frontend/homebroker` | Roteiros manuais em [docs/05-tests](docs/05-tests/README.md) (#23) | ✅ |
-| R4 | Consulta de ativos | Investidor deve poder consultar os ativos negociáveis e seus preços. | M3/M5 | #12, #14 | `AtivosController`, `AtivosService` | `AtivosTest`, `AtivosBuscaTest` | ✅ |
+| R3 | Home Broker | Investidor deve interagir através de uma interface web. | M5 | #19 | `frontend/homebroker` | `IndicadoresHomeBrokerTest`, `SalaMercadoTest`, roteiros manuais em [docs/05-tests](docs/05-tests/README.md) (#23) | ✅ |
+| R4 | Consulta de ativos | Investidor deve poder consultar os ativos negociáveis e seus preços. | M3/M5 | #12, #14 | `AtivosController`, `AtivosService` | `AtivosTest`, `AtivosBuscaTest`, `IndicadoresHomeBrokerTest` | ✅ |
 | R5 | Envio de ordens | Investidores devem registrar ordens de compra e venda. | M4/M5 | #17, #21 | `OrdensController`, `OrdensServiceImpl`, `Ordem` | `OrdemTest`, `OrdensTest`, [multi-client-test.md](docs/05-tests/multi-client-test.md) | ✅ |
 | R6 | Livro de Ofertas | Sistema deve organizar ordens pendentes por ativo, mantendo separadas as ofertas de compra e venda. | M7 | #29, #30, #31 | `OrderBookController`, `OrderBookService` | `OrderBookTest`, [order-book-validation.md](docs/05-tests/order-book-validation.md) (#32) | ✅ |
 | R7 | Matching Engine | Sistema deve identificar e executar automaticamente ordens de compra e venda compatíveis. | M8 | #33, #34, #35, #36, #37 | `MatchingEngine`, `Negociacao`, liquidação em `OrdensServiceImpl` | `MatchingEngineTest`, `LiquidacaoNegociacaoTest` (#38) | ✅ |
-| R8 | Atualização em tempo real | Clientes conectados devem receber automaticamente as alterações do mercado sem recarregar a interface. | M9 | #41, #42 | `MercadoWebSocketHandler`, `mercadoTempoReal.js` | `MercadoWebSocketTest`, `SincronizacaoClientesTest` (#42) | ✅ |
-| R9 | Persistência | Dados relevantes do sistema devem permanecer disponíveis após a reinicialização da aplicação. | M9 | #39, #40 | Repositórios JPA, migrations Flyway V1 a V10, PostgreSQL | `PersistenciaReinicioTest` | ✅ |
+| R8 | Atualização em tempo real | Clientes conectados devem receber automaticamente as alterações do mercado sem recarregar a interface. | M9 | #41, #42 | `MercadoWebSocketHandler`, `SalaController`, `mercadoTempoReal.js` | `MercadoWebSocketTest`, `SincronizacaoClientesTest` (#42), `SalaMercadoTest` | ✅ |
+| R9 | Persistência | Dados relevantes do sistema devem permanecer disponíveis após a reinicialização da aplicação. | M9 | #39, #40 | Repositórios JPA, migrations Flyway V1 a V11, PostgreSQL | `PersistenciaReinicioTest` | ✅ |
 | R10 | Eventos simulados | O sistema deve suportar agentes automatizados e eventos econômicos capazes de alterar o comportamento do mercado. | M10 | #43, #44, #45 | `AgentesServiceImpl`, `EstrategiaConservadora`, `EstrategiaAgressiva`, `EventosEconomicosServiceImpl` | `EstrategiasAgentesTest`, `AgentesTest`, `AgendamentoAgentesTest`, [agentes-e-eventos.md](docs/04-trading/agentes-e-eventos.md) | ✅ |
 | R11 | Recuperação de falhas | O sistema deve detectar desconexões, permitir reconexão e recuperar o estado do investidor. | M10/M11 | #46, #47, #52 | `ConexoesServiceImpl`, heartbeat do WebSocket, `Idempotency-Key`, `StatusConexao.vue` | `RecuperacaoFalhasTest`, [demonstracao-falha.md](docs/05-tests/demonstracao-falha.md) | ✅ |
 | R12 | Testes de carga | Sistema deve ser validado sob múltiplos usuários/agentes simultâneos. | M11 | #50, #51 | `ConcorrenciaTest`, `CargaTest` | [concorrencia-e-carga.md](docs/05-tests/concorrencia-e-carga.md) | ✅ |
@@ -373,12 +373,10 @@ Relação entre os requisitos, os milestones, as issues de implementação, os a
 | ✅ | Concluído |
 | ❌ | Não atendido |
 
-## ⚠️ Pendências conhecidas
+## ⚠️ Limitações conhecidas
 
-- **Carteira.** Ainda não mostra preço médio, lucro ou prejuízo por posição.
-- **Mercado.** Não mostra o volume negociado por ativo; o volume total aparece só no Monitor.
-- **Ordem recusada.** A recusa aparece na resposta do envio, mas não vira notificação em tempo real.
-- **Carga.** Testada com até 20 participantes simultâneos; cenários com 50 e 100 ou mais usuários não foram medidos.
+- **Instância única.** O WebSocket, a sala do mercado e o preço de referência dos agentes ficam na memória do backend. Para várias instâncias, os eventos precisariam ser distribuídos, por exemplo com Redis pub/sub.
+- **Carga.** Medida até 200 participantes simultâneos em um servidor e um ativo; não é um estudo de capacidade máxima. Os resultados estão em [concorrencia-e-carga.md](docs/05-tests/concorrencia-e-carga.md).
 
 ## 🔄 Fluxo de Rastreabilidade
 

@@ -53,7 +53,9 @@ let cancelarInscricao = null
 onMounted(() => {
   cancelarInscricao = mercadoTempoReal.inscrever((evento) => {
     if (['ORDEM_ATUALIZADA', 'RECONECTADO', 'RESSINCRONIZAR'].includes(evento.tipo)) contarOrdensAbertas()
+    if (['MERCADO_ATUALIZADO', 'RECONECTADO', 'RESSINCRONIZAR'].includes(evento.tipo)) carregarCotacoes()
   })
+  carregarCotacoes()
   atualizarRelogio()
   clockInterval = setInterval(atualizarRelogio, 1000)
   carregarResumo()
@@ -75,11 +77,21 @@ const resumo = computed(() => ({
   ordensAbertas: ordensAbertas.value,
 }))
 
-const cotacoes = ref([
-  { ticker: 'TEC3', nome: 'TechNova', preco: 50.00, variacao: 0.00 },
-  { ticker: 'ENE3', nome: 'EnergiaSul', preco: 80.00, variacao: 0.00 },
-  { ticker: 'FIN3', nome: 'FinanCorp', preco: 30.00, variacao: 0.00 },
-])
+const cotacoes = ref([])
+
+async function carregarCotacoes() {
+  try {
+    const ativos = await ordemService.listarAtivos()
+    cotacoes.value = ativos.map((a) => ({
+      ticker: a.ticker,
+      nome: a.nome,
+      preco: a.precoAtual,
+      variacao: a.variacaoPercentual,
+    }))
+  } catch (err) {
+    console.warn('[MenuPrincipal] Não foi possível carregar as cotações:', err?.message)
+  }
+}
 
 const menuCards = [
   {
@@ -284,7 +296,7 @@ function hoverBorder(cor) {
       <section class="section-cotacoes animate-fade-in-up delay-200">
         <div class="section-header">
           <h2 class="section-title">Cotações</h2>
-          <span class="section-hint">Preços iniciais da simulação</span>
+          <span class="section-hint">Preço atual e variação desde a abertura da simulação</span>
         </div>
         <div class="cotacoes-grid">
           <div v-for="cotacao in cotacoes" :key="cotacao.ticker" class="cotacao-card">
