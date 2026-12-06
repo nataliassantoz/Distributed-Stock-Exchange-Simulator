@@ -50,9 +50,11 @@ class OrdensTest {
                     investidor, ativo.getId());
 
             for (var tipo : new String[]{"COMPRA", "VENDA"}) {
-                var response = client.enviar("POST", "/ordens", Map.of(
+                var forjada = client.enviar("POST", "/ordens", Map.of(
                         "ativo", ativo.getId(), "tipo", tipo, "quantidade", 10, "preco", "12.50",
                         "investidor", -1, "status", "EXECUTADA"), token);
+                assertEquals(400, forjada.statusCode(), forjada.body());
+                var response = client.enviar("POST", "/ordens", pedido(ativo.getId(), tipo, 10, "12.50"), token);
                 assertEquals(201, response.statusCode(), response.body());
                 var dados = client.dados(response);
                 assertEquals(investidor, dados.get("investidor").asLong());
