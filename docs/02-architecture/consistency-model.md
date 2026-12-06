@@ -1,45 +1,86 @@
-# Modelo de Consistência dos Componentes
+# Modelo de consistência
 
 ## 1. Objetivo
 
-Definir como o **Distributed Stock Exchange Simulator** deve manter os dados coerentes durante as operações de compra e venda. Este documento registra **decisões de arquitetura**; os mecanismos ainda serão implementados nas etapas futuras.
+Registrar como o sistema mantém os dados coerentes durante compras e vendas, inclusive com muitos clientes e agentes ao mesmo tempo ([issue #7](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/7)). A seção 3 descreve os mecanismos que de fato foram implementados.
 
-## 2. Tipos de consistência
+## 2. Tipos de consistência por componente
 
-- **Forte:** operações sobre dados críticos devem observar um estado coerente e não podem utilizar recursos já reservados ou consumidos.
-- **Eventual:** uma informação exibida pode ficar temporariamente desatualizada, desde que seja atualizada posteriormente a partir do estado oficial.
+- **Forte:** quem lê ou altera vê um estado confirmado e único; nenhum recurso é usado duas vezes.
+- **Eventual:** a informação exibida pode atrasar um pouco, mas converge para o estado oficial do banco.
 
-## 3. Estratégia por componente
+| Componente | Consistência | Como é garantida |
+| --- | --- | --- |
+| Saldo do investidor | **Forte** | Lock da linha do usuário, reserva na mesma transação da ordem e `CHECK (saldo_reservado <= saldo_caixa)` |
+| Carteira | **Forte** | Lock da posição, reserva de ações e `CHECK (quantidade_reservada <= quantidade)` |
+| Livro de ofertas e matching | **Forte**, serializado por ativo | Lock do ativo durante admissão, casamento e cancelamento |
+| Negociações | **Forte** no registro | Gravadas na mesma transação que muda ordens, saldos, carteiras e preço |
+| Preço atual do ativo | **Forte** no banco | Atualizado na transação da negociação |
+| Telas do Home Broker | **Eventual** | WebSocket após o commit; reconsulta REST depois de reconexão |
+| Preço de referência dos agentes | **Eventual**, em memória | Só orienta decisões; não é dado oficial |
 
-| Componente | Consistência | Justificativa |
-|---|---|---|
-| Saldo do investidor | **Forte** | Impedir saldo negativo e uso do mesmo dinheiro em duas ordens. |
-| Carteira | **Forte** | Impedir venda de ações inexistentes ou já reservadas. |
-| Livro de ofertas | **Forte** | Respeitar a prioridade de preço e tempo e evitar que uma ordem seja executada duas vezes. |
-| Histórico de negociações | **Forte no registro; eventual na exibição** | Cada negociação confirmada precisa ser registrada corretamente; a lista mostrada ao usuário pode demorar um pouco para atualizar. |
-| Atualizações em tempo real | **Eventual** | O Home Broker pode receber atualizações com pequeno atraso, sem alterar o resultado oficial das negociações. |
+## 3. Mecanismos implementados
 
-## 4. Regras de funcionamento
+### 3.1. Transações e locks
 
-1. **Reserva de recursos:** antes de aceitar uma ordem, o backend verifica e reserva o saldo ou as ações disponíveis. Recursos reservados não podem ser usados por outra ordem.
-2. **Execução de negociações:** ao casar ordens, o sistema deve atualizar de forma conjunta as ordens, os saldos, as carteiras e o registro da negociação. Se alguma etapa falhar, a operação não deve ficar parcialmente confirmada.
-3. **Ordem de processamento:** o Livro de Ofertas segue a prioridade de preço e, em caso de empate, a ordem de chegada definida pelo servidor.
-4. **Atualização da interface:** após confirmar a operação, o backend poderá enviar notificações por WebSocket. Se a interface estiver desatualizada, uma nova consulta à API deverá recuperar o estado oficial.
+Admissão, cancelamento e execução de uma ordem acontecem numa única transação (`@Transactional`), nesta ordem:
 
-**Exemplo:** se um investidor tem R$ 1.000 disponíveis e envia duas compras simultâneas de R$ 800, somente uma poderá reservar esse valor. A outra deverá ser rejeitada por saldo insuficiente.
+1. **Lock do ativo** (`SELECT … FOR UPDATE`, `AtivoRepository.buscarParaAtualizacao`).
+   - Serializa tudo o que mexe no livro daquele ativo.
+   - A próxima `sequencia_chegada` sai do próprio ativo (`ultima_sequencia_ordem`). A ordem de chegada é, portanto, a ordem em que o servidor obteve o lock, e não o relógio do cliente.
+   - Ativos diferentes são processados em paralelo.
+2. **Lock dos investidores envolvidos**, sempre em ordem crescente de id.
+   - Com a mesma ordem de bloqueio em todas as transações, não há deadlock entre duas ordens que envolvam os mesmos investidores em ativos diferentes.
+3. **Reserva.**
+   - Compra: `preço × quantidade` passa de disponível para reservado.
+   - Venda: as ações passam para `quantidade_reservada`.
+   - Se faltar recurso, a resposta é 409 e nada é gravado.
+4. **Matching e liquidação.** Para cada negociação, na mesma transação:
+   - atualiza as quantidades restantes das ordens;
+   - transfere o dinheiro e devolve ao comprador a diferença entre o limite e o preço executado;
+   - transfere as ações;
+   - atualiza o preço do ativo;
+   - grava a negociação.
+5. **Commit.** Se qualquer passo falhar, tudo é desfeito: não existe negociação "pela metade".
 
-## 5. Implementação futura e limites
+O banco é a última barreira. As constraints `CHECK` em saldo, reservas, posições e quantidades restantes recusam qualquer estado inválido, mesmo que uma regra da aplicação falhe.
 
-- A arquitetura planejada utiliza **Spring Boot** e **PostgreSQL**. O backend será responsável por coordenar as operações críticas.
-- A implementação deverá usar transações de banco de dados para preservar a integridade das negociações e algum mecanismo de controle de concorrência para impedir reservas ou execuções simultâneas conflitantes. A escolha concreta será feita na implementação.
-- O **WebSocket** servirá para atualizar a interface, não como fonte oficial dos saldos e das negociações.
-- Este documento **não pressupõe** microsserviços separados, replicação de banco, consenso distribuído ou filas de mensagens. Esses recursos não são necessários para cumprir esta issue.
-- A consistência eventual da exibição **não autoriza** perda de negociações confirmadas.
+### 3.2. Idempotência
+
+Uma ordem enviada com `Idempotency-Key` é única por `(usuario_id, chave_idempotencia)`, garantido por índice único.
+
+- Se a resposta se perder e o cliente reenviar, recebe a ordem já existente.
+- Mesmo com 5 reenvios em paralelo, só uma ordem é criada (`RecuperacaoFalhasTest`).
+
+### 3.3. Eventos depois do commit
+
+As mensagens WebSocket são publicadas com `@TransactionalEventListener`, ou seja, só depois do commit. O cliente nunca recebe um preço ou execução que depois seria desfeito.
+
+- `MERCADO_ATUALIZADO` tem sequência crescente, para o cliente descartar mensagens fora de ordem.
+- O WebSocket só avisa. Quando há dúvida, por exemplo após uma reconexão, o cliente reconsulta a API, que lê do banco.
+
+### 3.4. Leitura consistente na recuperação
+
+`GET /api/conexoes/recuperacao` lê saldo, carteira, ordens e negociações numa transação `REPEATABLE_READ`. Assim, o retrato devolvido é de um único instante, mesmo com negociações acontecendo enquanto a leitura roda.
+
+## 4. Exemplo
+
+Um investidor tem R$ 1.000 disponíveis e envia, ao mesmo tempo, duas compras de R$ 800.
+
+1. As duas requisições disputam o lock do ativo e do investidor. A primeira reserva R$ 800 e confirma.
+2. A segunda só lê o saldo depois do commit da primeira. Vê R$ 200 disponíveis e recebe 409 "Saldo disponível insuficiente para a compra".
+3. O `ConcorrenciaTest` verifica esse e outros cenários: o total de dinheiro e de ações do sistema permanece igual antes e depois.
+
+## 5. Escolhas e limites
+
+- **Lock pessimista em vez de otimista.** No livro de um mesmo ativo há muita disputa. Com versionamento otimista, as ordens falhariam e precisariam ser repetidas, o que mudaria a ordem de chegada. O lock pessimista mantém a fila justa, ao custo de serializar o ativo. Nos testes de carga, o envio de ordens é a operação que mais cresce com 20 participantes.
+- **Sem transação distribuída.** Como o estado crítico está num único banco, não há necessidade de 2PC, sagas ou consenso.
+- **Várias instâncias do backend.** Os locks e as sessões já estão no banco e funcionariam com várias instâncias. Os eventos de tempo real e a referência dos agentes, não (veja a [arquitetura](architecture-diagram.md#6-monólito-modular-ou-microsserviços)).
+- **Consistência eventual da tela não permite perder negociação confirmada.** O que foi confirmado no banco é sempre recuperável pela API.
 
 ## 6. Referências
 
-- [Issue #7 — ARCH-003](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/7)
-- [Regras do mercado](../01-business/market-rules.md)
-- [Diagrama de arquitetura](architecture-diagram.md)
-- [Decisões tecnológicas](technology-decisions.md)
-- [Modelo de dados (DER)](../03-database/der.md)
+- [Arquitetura](architecture-diagram.md)
+- [Tolerância a falhas](fault-tolerance.md)
+- [Livro de ofertas](../04-trading/order-book.md) e [Matching Engine](../04-trading/matching-engine.md)
+- [Testes de concorrência e carga](../05-tests/concorrencia-e-carga.md)
