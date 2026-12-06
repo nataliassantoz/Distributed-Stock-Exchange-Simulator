@@ -1,6 +1,6 @@
 package br.com.nataliasantos.distributedstockexchangesimulator;
 
-import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.UsuarioRepository;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.usuario.UsuarioRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -66,7 +66,7 @@ class AutenticacaoTest {
             }
             // Uma sessão invalidada não pode voltar a identificar o usuário.
             var cookie = ((CookieManager) client.cookieHandler().orElseThrow()).getCookieStore()
-                    .getCookies().stream().filter(c -> c.getName().equals("JSESSIONID")).findFirst().orElseThrow();
+                    .getCookies().stream().filter(c -> c.getName().equals("SESSION")).findFirst().orElseThrow();
             cookie.setValue("sessao-inexistente");
             assertEquals(401, enviar(client, "GET", "/me", null, null).statusCode());
         }

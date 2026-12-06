@@ -10,16 +10,6 @@ get {
   auth: none
 }
 
-script:pre-request {
-  bru.setVar("email", "maria." + Date.now() + "." + Math.random().toString(36).slice(2) + "@example.com");
-}
-
-script:post-response {
-  if (res.getStatus() === 200) {
-    bru.setVar("csrfToken", res.getBody().dados.token);
-  }
-}
-
 tests {
   test("Token CSRF retornado", function () {
     expect(res.getStatus()).to.equal(200);

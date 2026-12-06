@@ -1,0 +1,18 @@
+meta {
+  name: Renovar CSRF apos login
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/auth/csrf
+  body: none
+  auth: none
+}
+
+tests {
+  test("Retorna HTTP 200 no envelope ApiResult", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().cdRetorno).to.equal(200);
+  });
+}

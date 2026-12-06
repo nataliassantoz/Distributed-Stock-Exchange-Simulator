@@ -9,6 +9,14 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+  session:
+    jdbc:
+      initialize-schema: never
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -18,12 +26,27 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics
+  metrics:
+    distribution:
+      percentiles:
+        http.server.requests: 0.5,0.95,0.99
   endpoint:
     health:
       show-details: never
 
+logging:
+  level:
+    mercado.ordens: ${LOG_ORDENS:INFO}
+
+seguranca:
+  login:
+    maximo-tentativas: 5
+    janela: 15m
+    bloqueio: 5m
+
 server:
+  shutdown: graceful
   error:
     include-stacktrace: never
     include-exception: false

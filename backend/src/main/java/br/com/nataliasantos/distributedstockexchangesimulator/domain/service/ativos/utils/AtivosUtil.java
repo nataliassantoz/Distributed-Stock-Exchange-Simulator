@@ -1,7 +1,7 @@
 package br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ativos.utils;
 
-import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.AtivoDTO;
-import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.Ativo;
+import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.ativo.AtivoDTO;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ativo.Ativo;
 
 public final class AtivosUtil {
     private AtivosUtil() {}
@@ -11,6 +11,6 @@ public final class AtivosUtil {
     }
 
     public static AtivoDTO.Response.Ativo paraResponse(Ativo ativo) {
-        return new AtivoDTO.Response.Ativo(ativo.getTicker(), ativo.getNome(), ativo.getPrecoAtual());
+        return new AtivoDTO.Response.Ativo(ativo.getId(), ativo.getTicker(), ativo.getNome(), ativo.getPrecoAtual());
     }
 }
