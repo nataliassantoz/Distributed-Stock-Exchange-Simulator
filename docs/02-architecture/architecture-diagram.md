@@ -1,99 +1,136 @@
-# Diagrama de Arquitetura da Solução
+# Arquitetura da solução
 
 ## 1. Objetivo
 
-Descrever a **arquitetura lógica planejada** do Simulator, seus componentes, responsabilidades e fluxos de comunicação. 
+Descrever a arquitetura implementada: componentes, implantação em contêineres, protocolos e fluxos principais ([issues #5](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/5) e [#55](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/55)).
 
-## 2. Visão geral
+## 2. Visão de implantação
 
 ```mermaid
-%%{init: {"flowchart": {"curve": "step", "nodeSpacing": 100, "rankSpacing": 120}}}%%
-flowchart TD
-    U[Investidor humano] -->|Interações| HB[Home Broker - Vue]
+%%{init: {"flowchart": {"curve": "basis", "nodeSpacing": 60, "rankSpacing": 70}}}%%
+flowchart LR
+    subgraph Clientes
+        B1[Navegador do investidor A]
+        B2[Navegador do investidor B]
+    end
 
-    HB -->|REST: login, consultas e ordens| API[API Backend - Spring Boot]
-    API -->|REST: respostas e resultados| HB
+    subgraph Docker["Docker Compose (rede interna)"]
+        NG["frontend<br/>Nginx + Home Broker Vue<br/>:8081"]
+        BE["backend<br/>Spring Boot 4 / Java 21<br/>:8080"]
+        PG[("stock-exchange-postgres<br/>PostgreSQL 17<br/>volume postgres_data")]
+    end
 
-    API -->|Autenticar e autorizar solicitações| AUTH[Autenticação e autorização]
-    AUTH -->|Identidade e permissão| API
-
-    AG[Agentes automatizados] -->|Ordens de compra e venda| API
-
-    API -->|Ordens validadas e recursos reservados| ME[Matching Engine e Livro de Ofertas]
-    ME -->|Execuções, ordens pendentes e preços| API
-
-    API <-->|Leitura e gravação de investidores, saldos, carteiras e ordens| DB[PostgreSQL]
-    ME -.->|Resultados de negociações para persistência via backend| API
-
-    API -->|Eventos de ordens, negociações e mercado| NOTIF[Sistema de Notificações]
-    NOTIF -->|WebSocket: atualizações em tempo real| HB
-
-    classDef componente fill:#00345c,stroke:#00558c,color:#ffffff;
-    class U,HB,API,AUTH,AG,ME,NOTIF,DB componente;
-
-    linkStyle default stroke:#888888,stroke-width:1px;
+    B1 -- "HTTP: páginas, REST e WebSocket" --> NG
+    B2 -- "HTTP: páginas, REST e WebSocket" --> NG
+    NG -- "proxy /api, /ordens, /mercado e /ws" --> BE
+    BE -- "JDBC (HikariCP)" --> PG
 ```
 
-> O diagrama representa **componentes lógicos**, não microsserviços independentes. O Matching Engine, a autenticação e as notificações podem integrar o mesmo backend Spring Boot. A separação física não está definida nesta etapa.
+| Contêiner | Imagem | Responsabilidade |
+| --- | --- | --- |
+| `frontend` | `nginx-unprivileged` com o build do Vite | Serve o Home Broker. Encaminha a API e o WebSocket para o backend, deixando uma origem só (sem CORS, cookie `SameSite=Strict`). Envia cabeçalhos de segurança (CSP e outros) e bloqueia `/actuator` |
+| `backend` | `eclipse-temurin:21-jre` | API REST, WebSocket, Matching Engine, agentes, sessões, auditoria e métricas |
+| `stock-exchange-postgres` | `postgres:17` | Fonte oficial do estado: usuários, ativos, posições, ordens, negociações, sessões, agentes, eventos e conexões |
 
-## 3. Componentes e responsabilidades
+A ordem de subida segue os healthchecks: banco, depois backend (`/actuator/health`), depois front. Os contêineres rodam sem root, com sistema de arquivos somente leitura, `cap_drop: ALL` e limite de memória. Detalhes em [segurança e contêineres](../05-tests/seguranca-e-conteineres.md).
 
-| Componente | Entrada | Responsabilidade | Saída |
-|---|---|---|---|
-| **Home Broker (Vue)** | Ações do investidor e eventos WebSocket | Exibir mercado, carteira e operações; permitir envio de ordens | Requisições REST à API |
-| **API Backend (Spring Boot)** | Requisições REST e ordens dos agentes | Autenticar, autorizar, validar e coordenar operações | Respostas, ordens para processamento, dados persistidos e eventos |
-| **Matching Engine / Livro de Ofertas** | Ordens validadas | Organizar ofertas, aplicar prioridade preço-tempo e casar ordens compatíveis | Negociações executadas, execuções parciais e ordens pendentes |
-| **Banco de Dados (PostgreSQL)** | Operações de gravação e consulta do backend | Persistir o estado relevante da simulação | Dados recuperados para o backend |
-| **Agentes Automatizados** | Estado do mercado e parâmetros da simulação | Gerar ordens segundo estratégias configuradas | Ordens encaminhadas à API |
-| **Sistema de Notificações** | Eventos produzidos pelo backend | Encaminhar atualizações aos clientes conectados | Mensagens WebSocket para o Home Broker |
+## 3. Componentes do backend
 
-## 4. Fluxos principais
+```mermaid
+%%{init: {"flowchart": {"curve": "basis", "nodeSpacing": 50, "rankSpacing": 60}}}%%
+flowchart TD
+    HB[Home Broker] -->|REST + CSRF| SEC[Spring Security<br/>sessão JDBC, CSRF, limite de login]
+    HB <-->|WebSocket /ws/mercado| WS[MercadoWebSocketHandler<br/>heartbeat e registro de conexões]
+    SEC --> CTRL[Controllers REST]
+    CTRL --> ORD[OrdensService<br/>validação, reserva e idempotência]
+    AG[Agentes automatizados<br/>Conservador e Agressivo] -->|mesmas regras| ORD
+    EV[Eventos econômicos] -->|preço de referência| AG
+    ORD --> ME[Matching Engine<br/>livro de ofertas preço-tempo]
+    ME --> LIQ[Liquidação<br/>saldo, carteira e preço do ativo]
+    ORD & LIQ -->|transação com lock do ativo| DB[(PostgreSQL)]
+    LIQ -.->|eventos após o commit| WS
+    EV -.->|EVENTO_ECONOMICO| WS
+    ORD -.-> OBS[Observabilidade<br/>logs por ordem, rastro, métricas e auditoria]
+```
 
-### 4.1. Autenticação e autorização
+| Componente | Responsabilidade |
+| --- | --- |
+| **Spring Security + Spring Session JDBC** | Sessão por cookie `SESSION` guardada no banco, CSRF, limite de tentativas de login e auditoria de recusas |
+| **Controllers REST** | Expõem a [API](../04-api/api-specification.md). O dono dos recursos sempre vem da sessão |
+| **OrdensService** | Valida a ordem, reserva saldo ou ações, atribui a sequência de chegada, aplica a `Idempotency-Key` e chama o Matching Engine |
+| **Matching Engine e livro de ofertas** | Procura contrapartes por preço e chegada; executa total ou parcialmente pelo preço da ordem que já estava no livro ([regras](../04-trading/matching-engine.md)) |
+| **Liquidação** | Transfere dinheiro e ações, libera a diferença da reserva e atualiza o preço do ativo, tudo na mesma transação |
+| **WebSocket** | Envia `MERCADO_ATUALIZADO`, `ORDEM_ATUALIZADA` (só ao dono), `EVENTO_ECONOMICO` e `INVESTIDORES_CONECTADOS` depois do commit. Detecta quedas por heartbeat |
+| **Agentes e eventos** | Investidores automatizados com estratégias próprias, que reagem ao preço de referência alterado pelos eventos ([detalhes](../04-trading/agentes-e-eventos.md)) |
+| **Observabilidade** | `correlacaoId` por requisição, `rastreio` por ordem, logs JSON (`mercado.ordens` e `mercado.seguranca`), métricas Micrometer e `/api/monitoramento` |
 
-1. O investidor inicia uma sessão pelo Home Broker, que envia a solicitação à API via REST.
-2. O backend identifica o investidor e verifica sua autorização.
-3. A API responde ao Home Broker. Ordens posteriores devem ser associadas ao investidor autenticado, sem permitir operações em nome de terceiros.
+## 4. Protocolos
 
-> O mecanismo concreto de autenticação e gerenciamento de sessões será definido na implementação; este diagrama não pressupõe JWT, OAuth ou outro mecanismo específico.
+| Comunicação | Protocolo | Por quê |
+| --- | --- | --- |
+| Navegador → sistema | HTTP/1.1 com JSON (REST) | Operações pedido-resposta: login, ordens, consultas |
+| Sistema → navegador | WebSocket (texto JSON) | Avisos imediatos de preço, ordens e eventos, sem o cliente ficar perguntando |
+| Backend → banco | JDBC (PostgreSQL) | Transações ACID e locks de linha |
+| Saúde dos contêineres | HTTP `/actuator/health` | Usado pelo Compose para ordenar a subida |
 
-### 4.2. Envio e execução de ordens
+## 5. Fluxos principais
 
-1. O Home Broker ou um agente automatizado envia uma ordem de compra ou venda à API.
-2. O backend valida investidor, ativo, quantidade, preço e disponibilidade de saldo ou ações, reservando os recursos necessários.
-3. A ordem segue para o Livro de Ofertas / Matching Engine, que aplica prioridade **preço-tempo** e procura contraparte compatível.
-4. Havendo negociação, o sistema atualiza ordens, reservas, saldos, carteiras e preço do ativo de maneira consistente. Sem contraparte, a ordem permanece pendente; execuções parciais preservam a quantidade restante.
-5. O backend coordena a persistência e a emissão dos eventos resultantes.
+### 5.1. Envio e execução de uma ordem
 
-**Regras essenciais:** compra exige saldo suficiente; venda exige ações disponíveis; não são permitidas negociações consigo mesmo nem reutilização de recursos reservados. O preço executado é o da ordem que já estava no Livro de Ofertas.
+```mermaid
+sequenceDiagram
+    participant C as Home Broker
+    participant API as OrdensService
+    participant ME as Matching Engine
+    participant DB as PostgreSQL
+    participant WS as WebSocket
+    C->>API: POST /ordens (CSRF, Idempotency-Key)
+    API->>DB: lock do ativo (SELECT ... FOR UPDATE)
+    API->>DB: lock dos investidores e reserva de saldo ou ações
+    API->>DB: grava a ordem com a sequência de chegada
+    API->>ME: casar com o livro
+    ME->>DB: negociações, saldos, carteiras e preço
+    API-->>C: 201 com status e quantidade restante
+    DB-->>WS: commit confirmado
+    WS-->>C: MERCADO_ATUALIZADO para todos e ORDEM_ATUALIZADA para os donos
+```
 
-### 4.3. Persistência
+### 5.2. Reconexão
 
-- O backend consulta e grava no PostgreSQL os dados relevantes da simulação, como investidores, ativos, saldos, carteiras, ordens e negociações.
-- As atualizações de uma negociação devem preservar a consistência dos recursos e do estado, inclusive sob concorrência.
-- O desenho detalhado das transações, do modelo de dados e da recuperação após falhas pertence às etapas específicas de persistência e consistência.
+O Home Broker detecta a queda pelo fechamento do WebSocket e tenta reconectar com espera crescente, de 1 s a 15 s. Ao voltar, consulta `GET /api/conexoes/recuperacao` e substitui saldo, carteira e ordens pelo estado do banco. Detalhes em [tolerância a falhas](fault-tolerance.md).
 
-### 4.4. Notificações em tempo real
+## 6. Monólito modular ou microsserviços
 
-1. Alterações relevantes, como execução de ordens e atualização de preços, produzem eventos no backend.
-2. O Sistema de Notificações recebe esses eventos e os encaminha por **WebSocket** aos clientes conectados.
-3. O Home Broker atualiza a interface sem exigir recarregamento da página.
+O backend é um **monólito modular**. As partes (ordens, matching, agentes, sessões, tempo real e observabilidade) são separadas em pacotes e serviços, mas rodam num único processo com um único banco.
 
-## 5. Tecnologias e limites
+**Por que não microsserviços:**
 
-- **Frontend:** Vue.
-- **Backend:** Spring Boot, com API REST e comunicação WebSocket.
-- **Persistência:** PostgreSQL, Spring Data JPA / Hibernate e Flyway.
-- **Infraestrutura prevista:** Docker e Docker Compose.
-- **Documentação da API:** OpenAPI 3 / Swagger UI.
+- **Atomicidade.** Uma negociação altera ordens, saldos, carteiras e preço de uma vez. Num processo só, isso é uma transação local com lock do ativo. Em microsserviços, exigiria transação distribuída ou saga, e criaria janelas de inconsistência sobre dinheiro.
+- **Ordem total por ativo.** A prioridade preço-tempo exige que as ordens de um ativo sejam processadas numa sequência única. O lock do ativo garante isso sem coordenação entre processos.
+- **Escopo.** Para o tamanho do projeto e da equipe, operar vários serviços (descoberta, mensageria, rastreamento distribuído) aumentaria a complexidade sem ganho para os requisitos.
 
-A implementação e a topologia de implantação podem evoluir, desde que respeitem as decisões arquiteturais documentadas. O backend utiliza Java 21, conforme o documento de decisões tecnológicas.
+**O que já é distribuído:**
 
-## 6. Referências
+- clientes independentes conectados por rede;
+- estado compartilhado no PostgreSQL, em contêiner próprio;
+- sessões fora da memória (Spring Session JDBC), que sobrevivem a reinícios;
+- comunicação assíncrona por WebSocket, com detecção de falhas e recuperação;
+- três processos isolados em contêineres.
 
-- [Issue #5 — ARCH-002](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/5)
-- [Decisões tecnológicas](technology-decisions.md)
-- [Regras do mercado](../01-business/market-rules.md)
-- [Ativos e investidores](../01-business/assets-and-investors.md)
+**Como evoluir para várias instâncias do backend:**
 
-> **Artefato complementar da issue:** `architecture-diagram.png`, a ser exportado a partir do diagrama Mermaid após revisão.
+- sessões, dados e locks já ficam no banco e funcionam com várias instâncias;
+- faltaria distribuir os eventos de tempo real entre as instâncias (por exemplo, Redis pub/sub) e mover o preço de referência dos agentes para o banco;
+- o Nginx passaria a balancear as instâncias.
+
+## 7. Tecnologias
+
+Resumo em [decisões tecnológicas](technology-decisions.md).
+
+## 8. Referências
+
+- [Modelo de consistência](consistency-model.md)
+- [Tolerância a falhas](fault-tolerance.md)
+- [Modelo de dados](../03-database/der.md)
+- [Especificação da API](../04-api/api-specification.md)
+- [Regras de mercado](../01-business/market-rules.md)

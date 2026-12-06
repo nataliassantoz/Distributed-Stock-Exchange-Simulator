@@ -3,8 +3,7 @@
 1. Suba o backend, abra `backend/bruno` no Bruno Desktop e selecione **Local**.
    Se mudar a porta, ajuste `baseUrl` e `wsBaseUrl` para o mesmo servidor.
 2. Execute **autenticacao → Login**. Confira HTTP 200. Essa requisição guarda
-   o `idSessao` em uma variável de execução usada para montar o cookie
-   `JSESSIONID` no handshake. Se a sessão expirar, faça login e conecte novamente.
+   o valor do cookie `SESSION` na variável `cookieSessao`, usada no handshake. Se a sessão expirar, faça login e conecte novamente.
 3. Abra **tempo-real → Acompanhar mercado A** e clique em **Connect**.
    Repita em **Acompanhar mercado B**, mantendo a primeira aba conectada.
    São duas conexões independentes que usam a mesma sessão autenticada.

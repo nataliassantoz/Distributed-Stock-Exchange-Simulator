@@ -25,6 +25,9 @@ script:post-response {
   if (res.getStatus() === 200) {
     const dados = res.getBody().dados;
     bru.setVar("idSessao", dados.idSessao);
+    const cookies = [].concat(res.getHeader("set-cookie") || []);
+    const sessao = cookies.map(cookie => cookie.match(/^SESSION=([^;]+)/)).find(Boolean);
+    if (sessao) bru.setVar("cookieSessao", sessao[1]);
     bru.setVar("usuarioId", dados.usuario.id);
     bru.setVar("emailSessao", dados.usuario.email);
   }

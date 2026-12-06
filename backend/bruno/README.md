@@ -8,7 +8,7 @@
    conta nova, execute **Cadastrar usuario** e depois **Login** com o
    mesmo e-mail e senha. Para uma conta existente, execute **Login**.
 
-O Bruno guarda o cookie `JSESSIONID`. Antes de cadastro, login, compra, venda
+O Bruno guarda o cookie `SESSION`. Antes de cadastro, login, compra, venda
 e logout, a coleção consulta `GET /api/auth/csrf` e aplica o cabeçalho que a
 API retorna. Abra as requisições de CSRF separadamente para diagnóstico.
 
@@ -32,7 +32,7 @@ de acesso após o logout.
 ## Investidores conectados
 
 A pasta [`investidores`](investidores/README.md) reutiliza a sessão autenticada
-pelo cookie `JSESSIONID`. Após o login, execute suas duas requisições na ordem para
+pelo cookie `SESSION`. Após o login, execute suas duas requisições na ordem para
 consultar a sessão atual e listar os investidores conectados ao mercado.
 
 ## Registro de ordens e Livro de Ofertas

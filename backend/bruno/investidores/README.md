@@ -4,7 +4,7 @@ Abra `backend/bruno` no Bruno e selecione o ambiente **Local**.
 Mantenha o armazenamento e o envio automático de cookies habilitados.
 
 Faça login pela pasta `autenticacao` antes de executar esta pasta. As requisições
-reutilizam o cookie `JSESSIONID` recebido no login; não é necessário copiar o
+reutilizam o cookie `SESSION` recebido no login; não é necessário copiar o
 identificador de sessão nem enviar CSRF nas consultas GET.
 
 Execute na ordem:

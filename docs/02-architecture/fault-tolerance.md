@@ -6,9 +6,9 @@ Definir o que o **Distributed Stock Exchange Simulator** deve fazer quando um in
 
 **Por que precisamos disso?** Imagine que um investidor enviou uma ordem de compra e ficou sem internet. A ordem pode continuar sendo negociada no servidor. Quando ele voltar, a tela precisa mostrar o que realmente aconteceu, sem perder ou duplicar operações.
 
-Este documento é um **guia para a implementação futura**. Os comportamentos descritos são planejados; não significam que já foram programados.
+Este documento começou como guia de implementação. A seção 5 registra como cada parte foi implementada, e a seção 6 aponta onde cada comportamento foi verificado.
 
-## 2. Como o sistema vai lidar com falhas
+## 2. Como o sistema lida com falhas
 
 A estratégia utiliza os componentes já previstos na arquitetura:
 
@@ -120,39 +120,33 @@ Se o Livro de Ofertas estiver na memória, seu conteúdo será perdido quando o 
 
 **Decisão:** após reconectar, consultar o estado oficial via REST. O WebSocket serve para acompanhar as próximas mudanças, não para reconstruir sozinho tudo o que aconteceu.
 
-## 5. O que precisará ser implementado futuramente
+## 5. O que foi implementado
 
-| Parte do sistema | Responsabilidade planejada |
+| Parte do sistema | Implementação |
 |---|---|
-| **Vue** | Informar desconexão, restabelecer comunicação e atualizar a tela com consultas REST. |
-| **Controllers / API REST** | Expor consultas autenticadas de saldo, carteira e ordens. |
-| **Services** | Coordenar consultas e operações, respeitando regras de negócio e consistência. |
-| **Persistência / PostgreSQL** | Armazenar ordens, reservas e negociações confirmadas. |
-| **Inicialização do backend / Livro de Ofertas** | Recuperar ordens pendentes e reconstruir sua prioridade após reinício. |
-| **Transações** | Impedir negociações parcialmente confirmadas. |
-| **Controle de duplicidade** | Evitar repetir ordens quando uma resposta se perder durante o envio. |
+| **Home Broker (Vue)** | `StatusConexao` mostra a faixa "Conexão com o servidor perdida" ou "Você está sem internet", com o tempo desconectado e a próxima tentativa. Reconecta com espera crescente, de 1 s a 15 s, e ao voltar substitui saldo, carteira e ordens pelo retorno de `GET /api/conexoes/recuperacao` |
+| **Detecção no servidor** | O WebSocket envia um ping a cada 10 s e fecha com o código 4000 a conexão que passa 30 s sem responder. Toda conexão fica em `conexao_cliente`, com o motivo: `ENCERRADA_PELO_CLIENTE`, `QUEDA_DE_REDE`, `SEM_RESPOSTA`, `SESSAO_INVALIDA`, `ERRO` ou `REINICIO_SERVIDOR` |
+| **Recuperação de estado** | `GET /api/conexoes/recuperacao` devolve saldo, carteira, ordens pendentes, a última desconexão e as negociações feitas desde então, lidos numa transação `REPEATABLE_READ` |
+| **Sessão** | Spring Session JDBC guarda a sessão no PostgreSQL. Ela sobrevive ao reinício do backend, e o investidor não precisa logar de novo |
+| **Reinício do backend** | O livro de ofertas é lido do banco (ordens `PENDENTE` com reserva ativa, em ordem de `sequencia_chegada`), então não há nada a reconstruir em memória. Agentes que estavam em execução voltam a rodar. O desligamento é gracioso: as requisições em andamento terminam em até 20 s, e as conexões são registradas como `REINICIO_SERVIDOR` |
+| **Transações** | Ordem, reservas, negociações, saldos, carteiras e preço mudam numa transação única com lock do ativo ([modelo de consistência](consistency-model.md)) |
+| **Duplicidade** | Cabeçalho `Idempotency-Key` com índice único por investidor. O reenvio devolve a ordem existente; a mesma chave com outro conteúdo recebe 409 |
 
-Esta tabela representa **responsabilidades**, não classes, endpoints ou funcionalidades já existentes.
+## 6. Como a recuperação foi verificada
 
-## 6. Como verificar se a recuperação funciona
-
-Os testes abaixo deverão ser realizados depois que os mecanismos forem implementados:
-
-- [ ] **Desconexão:** uma ordem aceita continua registrada quando o investidor perde a internet.
-- [ ] **Execução durante desconexão:** ao reconectar, o investidor vê a quantidade realmente executada e a quantidade restante.
-- [ ] **Sessão:** a recuperação só mostra dados do investidor devidamente identificado.
-- [ ] **Reinício:** ordens pendentes reaparecem no Livro de Ofertas sem duplicação e com a prioridade correta.
-- [ ] **Reservas:** dinheiro e ações não são reservados duas vezes após o reinício.
-- [ ] **Transação interrompida:** uma falha não deixa dinheiro, carteira e negociação parcialmente atualizados.
-- [ ] **Envio sem resposta:** uma conexão instável não provoca reenvio automático da mesma ordem.
+- [x] **Desconexão:** a ordem aceita continua registrada com o investidor offline (cenário A da [demonstração](../05-tests/demonstracao-falha.md)).
+- [x] **Execução durante a desconexão:** ao reconectar, o investidor vê a quantidade executada e a restante (`RecuperacaoFalhasTest` e cenário A).
+- [x] **Sessão:** a recuperação só devolve dados do próprio investidor (`SegurancaTest` e `RecuperacaoFalhasTest`).
+- [x] **Reinício:** ordens pendentes, negociações, saldo, carteira e sessão sobrevivem ao reinício, sem duplicação e com a mesma prioridade (`PersistenciaReinicioTest` e cenário B).
+- [x] **Reservas:** dinheiro e ações não são reservados duas vezes após o reinício (`PersistenciaReinicioTest`).
+- [x] **Transação interrompida:** a falha desfaz tudo (`LiquidacaoNegociacaoTest`, `ConcorrenciaTest` e as constraints `CHECK`).
+- [x] **Envio sem resposta:** o reenvio com a mesma chave, inclusive 5 vezes em paralelo, cria uma única ordem (`RecuperacaoFalhasTest`).
 
 ## 7. Limites da estratégia
 
-Para manter o projeto viável para desenvolvimento individual, **não serão previstos nesta etapa** servidores redundantes, troca automática de servidor, filas externas ou processamento de ordens enquanto o backend estiver desligado.
-
-O foco é **preservar os dados confirmados e retomar o funcionamento corretamente após uma falha**.
-
-O método específico de autenticação, o mecanismo de prevenção de duplicidades e os detalhes de concorrência serão escolhidos na implementação. A recuperação depende de persistência correta no PostgreSQL.
+- **Sem redundância.** Não há servidores redundantes nem troca automática de servidor. Com o backend desligado, nenhuma ordem é processada; o cliente mostra a queda e reconecta quando ele volta.
+- **Foco.** A estratégia preserva os dados confirmados e retoma o funcionamento corretamente depois da falha.
+- **Ponto único de falha.** O PostgreSQL concentra o estado. Em produção, a evolução natural seria replicação do banco com failover.
 
 ## 8. Resumo para consulta rápida
 
