@@ -28,7 +28,7 @@ Registrar as tecnologias usadas no Distributed Stock Exchange Simulator e o moti
 | Tempo real | WebSocket (Spring) | Canal `/ws/mercado` com heartbeat |
 | Observabilidade | Logs estruturados do Spring Boot (JSON no formato Logstash), Micrometer, Actuator | Logs por ordem, métricas e monitor |
 | Documentação da API | Anotações OpenAPI (`@Operation`) e [especificação em Markdown](../04-api/api-specification.md) | Contrato das rotas |
-| Testes | JUnit 5, Spring Boot Test, H2 (modo PostgreSQL) | 71 testes automatizados |
+| Testes | JUnit 5, Spring Boot Test, H2 (modo PostgreSQL) | 76 testes automatizados |
 | Frontend | Vue 3, Vue Router, Pinia, Axios | Home Broker |
 | Build do front | Vite 8 + Tailwind CSS 4 | Desenvolvimento com recarga e build de produção |
 | Servidor web | Nginx (`nginx-unprivileged`) | Serve o front e faz proxy para o backend |
@@ -40,6 +40,7 @@ Registrar as tecnologias usadas no Distributed Stock Exchange Simulator e o moti
 | Decisão | Motivo | Alternativa descartada |
 | --- | --- | --- |
 | Monólito modular | Negociação atômica com transação local e ordem total por ativo com um lock ([arquitetura](architecture-diagram.md#6-monólito-modular-ou-microsserviços)) | Microsserviços: exigiriam sagas ou 2PC sobre dinheiro |
+| PostgreSQL único, sem banco distribuído | Uma negociação precisa de ordem total por ativo e atomicidade sobre dinheiro; num nó só isso é uma transação local com lock de linha, e a carga medida (até 200 usuários) não satura o banco | Banco distribuído (CockroachDB, Cassandra): replicação e tolerância a falha do nó, mas com latência de consenso em cada negociação ou consistência eventual sobre saldo. A evolução prevista é replicação do PostgreSQL com failover ([tolerância a falhas](fault-tolerance.md)) |
 | Lock pessimista por ativo | Mantém a fila preço-tempo justa sob disputa ([consistência](consistency-model.md)) | Lock otimista: falhas e reenvios mudariam a ordem de chegada |
 | Livro de ofertas lido do banco | Nada a reconstruir depois de um reinício; uma única fonte de verdade | Livro só em memória: rápido, mas perderia o estado na queda |
 | Sessão por cookie no banco | Cookie `HttpOnly` não é lido por JavaScript, e a sessão sobrevive a reinícios | JWT no `localStorage`: exposto a XSS e difícil de revogar |

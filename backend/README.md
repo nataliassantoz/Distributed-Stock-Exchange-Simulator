@@ -13,8 +13,8 @@ src/main/java/.../distributedstockexchangesimulator
 └── domain/       Entidades, repositórios e serviços (ordens, matching, agentes, eventos, sessões…)
 src/main/resources
 ├── application.yml
-└── db/migration/ Migrations Flyway V1 a V10
-src/test/java/    71 testes automatizados (23 classes)
+└── db/migration/ Migrations Flyway V1 a V11
+src/test/java/    76 testes automatizados (25 classes)
 bruno/            Coleção Bruno com as requisições da API
 scripts/          Dados de demonstração (ativos e saldo de investidores)
 ```

@@ -14,6 +14,7 @@ Migrations Flyway aplicadas na subida do backend. O Hibernate só valida o esque
 | V8 | `agente`, `atividade_agente` e `evento_economico` |
 | V9 | `conexao_cliente` e chave de idempotência das ordens |
 | V10 | Código de rastreio das ordens |
+| V11 | Preço médio da posição (`posicao.preco_medio`), preenchido nas posições existentes |
 
 - Para mudar o esquema, crie uma nova versão (`V11__descricao.sql`). Não edite migrations já aplicadas.
 - As migrations não criam ativos. Use `backend/scripts/dados-demonstracao.sql`.
