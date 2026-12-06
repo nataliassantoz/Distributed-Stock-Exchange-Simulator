@@ -11,7 +11,10 @@ public final class MonitoramentoDTO {
 
         public record Resumo(Instant geradoEm, long tempoAtivoSegundos, Ordens ordens, Latencia envioDeOrdens,
                              Latencia cancelamentos, Negociacoes negociacoes, TempoReal tempoReal,
-                             Recursos recursos) {}
+                             Recursos recursos, Seguranca seguranca) {}
+
+        public record Seguranca(long acessosNegados, long camposNaoPermitidos, long csrfInvalidos,
+                                long loginsRecusados, long loginsBloqueados) {}
 
         public record Ordens(long recebidas, long aceitas, long duplicadas, long recusadas, long erros,
                              long canceladas, long cancelamentosRecusados) {}

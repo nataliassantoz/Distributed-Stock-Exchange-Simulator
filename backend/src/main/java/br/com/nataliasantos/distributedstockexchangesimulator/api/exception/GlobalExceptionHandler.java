@@ -20,6 +20,10 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.AuditoriaSeguranca;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.EventoSeguranca;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
+
 import java.util.LinkedHashMap;
 
 @RestControllerAdvice
@@ -27,6 +31,7 @@ import java.util.LinkedHashMap;
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private final ApiResultUtil<Object> resultUtil;
+    private final AuditoriaSeguranca auditoria;
     private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @Override
@@ -55,6 +60,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException exception,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (exception.getMostSpecificCause() instanceof UnrecognizedPropertyException campo) {
+            var usuario = request.getUserPrincipal();
+            auditoria.registrar(EventoSeguranca.CAMPO_NAO_PERMITIDO,
+                    usuario == null ? null : Long.valueOf(usuario.getName()),
+                    "campo", campo.getPropertyName(), "rota", request.getDescription(false).replace("uri=", ""));
+            var problem = ProblemDetail.forStatusAndDetail(status,
+                    "O campo '" + campo.getPropertyName() + "' não é aceito nesta operação");
+            problem.setTitle("Requisição inválida");
+            return handleExceptionInternal(exception, problem, headers, status, request);
+        }
         var problem = ProblemDetail.forStatusAndDetail(status, "Corpo da requisição ausente ou JSON inválido");
         problem.setTitle("Requisição inválida");
         return handleExceptionInternal(exception, problem, headers, status, request);
