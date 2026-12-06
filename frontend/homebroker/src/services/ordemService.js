@@ -50,6 +50,10 @@ const ordemService = {
       codigo: a.codigo || a.ticker,
       nome: a.nome,
       precoAtual: Number(a.precoAtual),
+      variacaoPercentual: Number(a.variacaoPercentual ?? 0),
+      volumeQuantidade: Number(a.volumeQuantidade ?? 0),
+      volumeFinanceiro: Number(a.volumeFinanceiro ?? 0),
+      negociacoes: Number(a.negociacoes ?? 0),
     }))
   },
 

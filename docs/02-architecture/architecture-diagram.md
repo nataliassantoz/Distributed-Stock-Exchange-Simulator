@@ -60,7 +60,7 @@ flowchart TD
 | **OrdensService** | Valida a ordem, reserva saldo ou ações, atribui a sequência de chegada, aplica a `Idempotency-Key` e chama o Matching Engine |
 | **Matching Engine e livro de ofertas** | Procura contrapartes por preço e chegada; executa total ou parcialmente pelo preço da ordem que já estava no livro ([regras](../04-trading/matching-engine.md)) |
 | **Liquidação** | Transfere dinheiro e ações, libera a diferença da reserva e atualiza o preço do ativo, tudo na mesma transação |
-| **WebSocket** | Envia `MERCADO_ATUALIZADO`, `ORDEM_ATUALIZADA` (só ao dono), `EVENTO_ECONOMICO` e `INVESTIDORES_CONECTADOS` depois do commit. Detecta quedas por heartbeat |
+| **WebSocket** | Envia `MERCADO_ATUALIZADO`, `ORDEM_ATUALIZADA` (só ao dono), `EVENTO_ECONOMICO` e `INVESTIDORES_CONECTADOS` depois do commit; `ORDEM_RECUSADA` (só ao dono) na recusa; `SALA_MERCADO` quando um investidor entra ou sai da sala. Detecta quedas por heartbeat |
 | **Agentes e eventos** | Investidores automatizados com estratégias próprias, que reagem ao preço de referência alterado pelos eventos ([detalhes](../04-trading/agentes-e-eventos.md)) |
 | **Observabilidade** | `correlacaoId` por requisição, `rastreio` por ordem, logs JSON (`mercado.ordens` e `mercado.seguranca`), métricas Micrometer e `/api/monitoramento` |
 

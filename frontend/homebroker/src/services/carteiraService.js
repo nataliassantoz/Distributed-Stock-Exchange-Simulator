@@ -12,7 +12,7 @@ const carteiraService = {
       quantidade: Number(ativo.quantidade ?? 0),
       precoAtual: Number(ativo.precoAtual ?? 0),
       quantidadeReservada: ativo.quantidadeReservada ?? null,
-      precoMedio: ativo.precoMedio ?? null,
+      precoMedio: ativo.precoMedio == null ? null : Number(ativo.precoMedio),
     }))
   },
 

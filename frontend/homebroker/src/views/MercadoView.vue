@@ -7,6 +7,8 @@ import { situacaoOrdem } from '@/services/ordemService'
 import { useLivroOfertasStore } from '@/stores/livroOfertasStore'
 import LivroOfertas from '@/components/LivroOfertas.vue'
 import mercadoTempoReal from '@/services/mercadoTempoReal'
+import negociacaoService from '@/services/negociacaoService'
+import salaService from '@/services/salaService'
 
 const router = useRouter()
 const route = useRoute()
@@ -37,56 +39,66 @@ function selecionarAtivo(ativo) {
   ativoSelecionado.value = ativo.ticker
   preco.value = ativo.precoAtual
   erros.value = { ativo: '', quantidade: '', preco: '' }
-  gerarCandlesticks(ativo)
+  carregarHistorico(ativo)
 }
 
-const candles = ref([])
+const historico = ref([])
+const carregandoHistorico = ref(false)
 const chartWidth = 620
 const chartHeight = 220
-const chartPadding = { top: 16, bottom: 28, left: 12, right: 12 }
+const chartPadding = { top: 16, bottom: 28, left: 12, right: 44 }
+const alturaVolume = 36
 
-function gerarCandlesticks(ativo) {
-  const base = ativo ? Number(ativo.precoAtual) : 50
-  const result = []
-  let prev = base * 0.92
-  for (let i = 0; i < 40; i++) {
-    const open = prev
-    const change = (Math.random() - 0.48) * base * 0.03
-    const close = Math.max(0.1, open + change)
-    const high = Math.max(open, close) + Math.random() * base * 0.01
-    const low = Math.min(open, close) - Math.random() * base * 0.01
-    result.push({ open, close, high, low })
-    prev = close
+async function carregarHistorico(ativo) {
+  if (!ativo?.id) {
+    historico.value = []
+    return
   }
-  candles.value = result
+  carregandoHistorico.value = true
+  try {
+    const lista = await negociacaoService.listarDoAtivo(ativo.id)
+    if (ativoAtivo.value?.id !== ativo.id) return
+    historico.value = [...lista].sort((x, y) => new Date(x.executadaEm) - new Date(y.executadaEm) || x.id - y.id)
+  } catch (err) {
+    console.warn('[Mercado] Não foi possível carregar as negociações:', err?.message)
+  } finally {
+    carregandoHistorico.value = false
+  }
 }
 
+const pontos = computed(() => {
+  if (historico.value.length) return historico.value
+  const preco = Number(ativoAtivo.value?.precoAtual ?? 0)
+  return preco > 0 ? [{ preco, quantidade: 0 }, { preco, quantidade: 0 }] : []
+})
+
 const chartMinPrice = computed(() => {
-  if (!candles.value.length) return 0
-  return Math.min(...candles.value.map((c) => c.low)) * 0.998
+  if (!pontos.value.length) return 0
+  return Math.min(...pontos.value.map((p) => p.preco)) * 0.995
 })
 
 const chartMaxPrice = computed(() => {
-  if (!candles.value.length) return 100
-  return Math.max(...candles.value.map((c) => c.high)) * 1.002
+  if (!pontos.value.length) return 100
+  return Math.max(...pontos.value.map((p) => p.preco)) * 1.005
 })
+
+const maiorVolume = computed(() => Math.max(1, ...pontos.value.map((p) => p.quantidade)))
 
 function priceToY(price) {
   const range = chartMaxPrice.value - chartMinPrice.value
   if (range === 0) return chartPadding.top
   const ratio = (chartMaxPrice.value - price) / range
-  return chartPadding.top + ratio * (chartHeight - chartPadding.top - chartPadding.bottom)
+  return chartPadding.top + ratio * (chartHeight - chartPadding.top - chartPadding.bottom - alturaVolume)
 }
 
-const candleWidth = computed(() => {
+function pontoX(i) {
   const totalW = chartWidth - chartPadding.left - chartPadding.right
-  return Math.max(4, totalW / candles.value.length - 2)
-})
+  if (pontos.value.length < 2) return chartPadding.left + totalW / 2
+  return chartPadding.left + (i * totalW) / (pontos.value.length - 1)
+}
 
-function candleX(i) {
-  const totalW = chartWidth - chartPadding.left - chartPadding.right
-  const step = totalW / candles.value.length
-  return chartPadding.left + i * step + step / 2
+function alturaBarra(quantidade) {
+  return (quantidade / maiorVolume.value) * alturaVolume
 }
 
 const priceLabels = computed(() => {
@@ -99,23 +111,53 @@ const priceLabels = computed(() => {
   })
 })
 
-const variacaoPct = computed(() => {
-  if (!candles.value.length) return 0
-  const first = candles.value[0].open
-  const last = candles.value[candles.value.length - 1].close
-  return ((last - first) / first) * 100
+const variacaoPct = computed(() => Number(ativoAtivo.value?.variacaoPercentual ?? 0))
+
+const linhaPreco = computed(() =>
+  pontos.value.map((p, i) => `${i === 0 ? 'M' : 'L'}${pontoX(i)},${priceToY(p.preco)}`).join(' '),
+)
+
+const areaPreco = computed(() => {
+  if (!pontos.value.length) return ''
+  const base = chartHeight - chartPadding.bottom - alturaVolume
+  return `${linhaPreco.value} L${pontoX(pontos.value.length - 1)},${base} L${pontoX(0)},${base} Z`
 })
 
-const closePath = computed(() => {
-  if (!candles.value.length) return ''
-  return candles.value
-    .map((c, i) => {
-      const x = candleX(i)
-      const y = priceToY(c.close)
-      return `${i === 0 ? 'M' : 'L'}${x},${y}`
-    })
-    .join(' ')
+const tendenciaAlta = computed(() => {
+  const lista = pontos.value
+  if (lista.length < 2) return true
+  return lista[lista.length - 1].preco >= lista[0].preco
 })
+
+const sala = ref({ presente: false, quantidade: 0, participantes: [] })
+const naSala = computed(() => mercadoTempoReal.naSala.value)
+
+async function carregarSala() {
+  try {
+    sala.value = await salaService.consultar()
+  } catch (err) {
+    console.warn('[Mercado] Não foi possível consultar a sala:', err?.message)
+  }
+}
+
+function alternarSala() {
+  if (naSala.value) {
+    mercadoTempoReal.sairDaSala()
+    sala.value = { ...sala.value, presente: false }
+    setTimeout(carregarSala, 400)
+  } else {
+    mercadoTempoReal.entrarNaSala()
+  }
+}
+
+function formatarHora(iso) {
+  if (!iso) return ''
+  return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+}
+
+function formatarQuantidade(valor) {
+  return Number(valor ?? 0).toLocaleString('pt-BR')
+}
 
 const tipo = ref('COMPRA')
 const ativoSelecionado = ref('')
@@ -254,47 +296,50 @@ function rowStyle(ticker) {
   }
 }
 
-const variacoes = ref({})
-function gerarVariacoes() {
-  const result = {}
-  ;['PETR4', 'VALE3', 'ITUB4', 'WEGE3', 'BBAS3', 'TEC3', 'ENE3', 'FIN3'].forEach((t) => {
-    result[t] = (Math.random() - 0.45) * 5
-  })
-  variacoes.value = result
-}
-
 async function recarregarAtivos() {
   await ordemStore.carregarAtivos()
   if (ativos.value.length > 0) {
     selecionarAtivo(ativos.value[0])
   } else {
-    gerarCandlesticks(null)
+    ativoAtivo.value = null
+    historico.value = []
   }
 }
 
-let tickInterval = null
 let cancelarInscricao = null
+let atualizacaoPendente = null
+
+function agendarAtualizacao(ativoId) {
+  if (ativoId != null && Number(ativoId) === Number(ativoAtivo.value?.id)) carregarHistorico(ativoAtivo.value)
+  if (atualizacaoPendente) return
+  atualizacaoPendente = setTimeout(() => {
+    atualizacaoPendente = null
+    ordemStore.atualizarPrecos()
+  }, 500)
+}
+
 onMounted(async () => {
   cancelarInscricao = mercadoTempoReal.inscrever((evento) => {
     if (evento.tipo === 'MERCADO_ATUALIZADO') {
-      if (!ordemStore.aplicarPreco(evento)) ordemStore.atualizarPrecos()
+      ordemStore.aplicarPreco(evento)
+      agendarAtualizacao(evento.ativoId)
     } else if (evento.tipo === 'RECONECTADO' || evento.tipo === 'RESSINCRONIZAR') {
-      ordemStore.atualizarPrecos()
+      agendarAtualizacao(ativoAtivo.value?.id)
+      carregarSala()
+    } else if (evento.tipo === 'SALA_MERCADO' || evento.tipo === 'SAIU_DA_SALA') {
+      carregarSala()
     }
   })
-  gerarVariacoes()
+  carregarSala()
   await recarregarAtivos()
   if (route.hash === '#livro-ofertas') {
     await nextTick()
     document.getElementById('livro-ofertas')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
-  tickInterval = setInterval(() => {
-    gerarVariacoes()
-  }, 3000)
 })
 
 onUnmounted(() => {
-  clearInterval(tickInterval)
+  clearTimeout(atualizacaoPendente)
   cancelarInscricao?.()
 })
 </script>
@@ -316,7 +361,7 @@ onUnmounted(() => {
           <span class="live-dot"></span>
           <span>Mercado Simulado</span>
           <span class="statusbar-conectados">
-            {{ tempoReal ? textoConectados : 'Reconectando…' }}
+            {{ !naSala ? 'Fora da sala' : tempoReal ? textoConectados : 'Reconectando…' }}
           </span>
         </div>
         <div class="statusbar-tickers">
@@ -324,13 +369,13 @@ onUnmounted(() => {
             v-for="ativo in ativos"
             :key="ativo.ticker"
             class="ticker-chip"
-            :class="(variacoes[ativo.ticker] ?? 0) >= 0 ? 'ticker-chip--up' : 'ticker-chip--down'"
+            :class="ativo.variacaoPercentual >= 0 ? 'ticker-chip--up' : 'ticker-chip--down'"
           >
             {{ ativo.ticker }}
             <span class="ticker-chip__price">{{ formatarMoeda(ativo.precoAtual) }}</span>
             <span class="ticker-chip__var">
-              {{ (variacoes[ativo.ticker] ?? 0) >= 0 ? '▲' : '▼' }}
-              {{ Math.abs(variacoes[ativo.ticker] ?? 0).toFixed(2) }}%
+              {{ ativo.variacaoPercentual >= 0 ? '▲' : '▼' }}
+              {{ Math.abs(ativo.variacaoPercentual).toFixed(2) }}%
             </span>
           </span>
         </div>
@@ -379,19 +424,43 @@ onUnmounted(() => {
             <div class="ativo-row__info">
               <span class="ativo-row__ticker">{{ ativo.ticker }}</span>
               <span class="ativo-row__nome">{{ ativo.nome.split(' ')[0] }}</span>
+              <span class="ativo-row__volume">Vol. {{ formatarQuantidade(ativo.volumeQuantidade) }}</span>
             </div>
             <div class="ativo-row__price-block">
               <span class="ativo-row__price">{{ formatarMoeda(ativo.precoAtual) }}</span>
               <span
                 class="ativo-row__var"
-                :class="(variacoes[ativo.ticker] ?? 0) >= 0 ? 'var--up' : 'var--down'"
+                :class="ativo.variacaoPercentual >= 0 ? 'var--up' : 'var--down'"
               >
-                {{ (variacoes[ativo.ticker] ?? 0) >= 0 ? '▲' : '▼' }}
-                {{ Math.abs(variacoes[ativo.ticker] ?? 0).toFixed(2) }}%
+                {{ ativo.variacaoPercentual >= 0 ? '▲' : '▼' }}
+                {{ Math.abs(ativo.variacaoPercentual).toFixed(2) }}%
               </span>
             </div>
           </li>
         </ul>
+        <section class="sala-painel" aria-label="Sala do mercado">
+          <div class="sala-topo">
+            <span class="sala-titulo">
+              <span class="sala-indicador" :class="{ 'sala-indicador--off': !naSala }"></span>
+              Sala do mercado
+            </span>
+            <span class="sala-contagem">{{ sala.quantidade }} {{ sala.quantidade === 1 ? 'presente' : 'presentes' }}</span>
+          </div>
+          <p v-if="!naSala" class="sala-aviso">
+            Você saiu da sala: preços, livro e notificações param de chegar em tempo real.
+          </p>
+          <ul class="sala-lista">
+            <li v-for="p in sala.participantes" :key="p.investidorId" class="sala-participante">
+              <span class="sala-avatar">{{ (p.nome || '?').charAt(0).toUpperCase() }}</span>
+              <span class="sala-nome">{{ p.nome }}<span v-if="p.investidorId === authStore.usuario?.id"> (você)</span></span>
+              <span class="sala-hora">desde {{ formatarHora(p.entrouEm) }}</span>
+            </li>
+            <li v-if="!sala.participantes.length" class="sala-vazia">Ninguém na sala agora</li>
+          </ul>
+          <button type="button" class="sala-botao" :class="{ 'sala-botao--entrar': !naSala }" @click="alternarSala">
+            {{ naSala ? 'Sair da sala' : 'Entrar na sala' }}
+          </button>
+        </section>
       </aside>
 
       
@@ -427,9 +496,8 @@ onUnmounted(() => {
             :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
             class="chart-svg"
             xmlns="http://www.w3.org/2000/svg"
-            aria-label="Gráfico de candlesticks"
+            aria-label="Gráfico das últimas negociações"
           >
-            
             <line
               v-for="label in priceLabels"
               :key="label.label"
@@ -440,8 +508,6 @@ onUnmounted(() => {
               stroke="rgba(148,163,184,0.08)"
               stroke-width="1"
             />
-
-            
             <text
               v-for="label in priceLabels"
               :key="'lbl-' + label.label"
@@ -454,73 +520,78 @@ onUnmounted(() => {
             >
               {{ label.label }}
             </text>
-
-            
-            <g v-for="(candle, i) in candles" :key="i">
-              
-              <line
-                :x1="candleX(i)"
-                :x2="candleX(i)"
-                :y1="priceToY(candle.high)"
-                :y2="priceToY(candle.low)"
-                :stroke="candle.close >= candle.open ? '#10b981' : '#ef4444'"
-                stroke-width="1"
-                opacity="0.7"
-              />
-              
-              <rect
-                :x="candleX(i) - candleWidth / 2"
-                :y="Math.min(priceToY(candle.open), priceToY(candle.close))"
-                :width="candleWidth"
-                :height="Math.max(1, Math.abs(priceToY(candle.open) - priceToY(candle.close)))"
-                :fill="candle.close >= candle.open ? 'rgba(16,185,129,0.75)' : 'rgba(239,68,68,0.75)'"
-                rx="1"
-              />
-            </g>
-
-            
-            <path
-              v-if="closePath"
-              :d="closePath"
-              fill="none"
-              stroke="rgba(6,182,212,0.35)"
-              stroke-width="1"
-              stroke-dasharray="3,3"
+            <rect
+              v-for="(ponto, i) in pontos"
+              :key="'vol-' + i"
+              v-show="ponto.quantidade > 0"
+              :x="pontoX(i) - 2"
+              :y="chartHeight - chartPadding.bottom - alturaBarra(ponto.quantidade)"
+              width="4"
+              :height="alturaBarra(ponto.quantidade)"
+              fill="rgba(148,163,184,0.35)"
+              rx="1"
             />
+            <path v-if="areaPreco" :d="areaPreco" :fill="tendenciaAlta ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)'" />
+            <path
+              v-if="linhaPreco"
+              :d="linhaPreco"
+              fill="none"
+              :stroke="tendenciaAlta ? '#10b981' : '#ef4444'"
+              stroke-width="1.6"
+            />
+            <circle
+              v-for="(ponto, i) in historico"
+              :key="'pt-' + ponto.id"
+              :cx="pontoX(i)"
+              :cy="priceToY(ponto.preco)"
+              r="2.2"
+              :fill="tendenciaAlta ? '#10b981' : '#ef4444'"
+            >
+              <title>{{ formatarMoeda(ponto.preco) }} · {{ ponto.quantidade }} ações · {{ formatarHora(ponto.executadaEm) }}</title>
+            </circle>
+            <text
+              v-if="ativoAtivo && !historico.length && !carregandoHistorico"
+              :x="chartWidth / 2"
+              :y="chartHeight / 2"
+              fill="rgba(148,163,184,0.6)"
+              font-size="10"
+              text-anchor="middle"
+            >
+              Nenhum negócio executado ainda. A linha mostra o preço atual.
+            </text>
           </svg>
         </div>
 
-        
         <div class="chart-legend">
-          <span class="legend-item legend-item--up">
-            <span class="legend-dot legend-dot--up"></span> Alta
-          </span>
-          <span class="legend-item legend-item--down">
-            <span class="legend-dot legend-dot--down"></span> Baixa
+          <span class="legend-item">
+            <span class="legend-dot legend-dot--line"></span> Preço de cada negócio
           </span>
           <span class="legend-item">
-            <span class="legend-dot legend-dot--line"></span> Fechamento
+            <span class="legend-dot legend-dot--volume"></span> Quantidade negociada
           </span>
-          <span class="legend-period">Intraday · simulado</span>
+          <span class="legend-period">Últimos {{ historico.length }} negócios · tempo real</span>
         </div>
 
-        
-        <div class="stats-row" v-if="ativoAtivo && candles.length">
+        <div class="stats-row" v-if="ativoAtivo">
           <div class="stat-card">
             <span class="stat-label">Mín.</span>
-            <span class="stat-value stat-value--down">{{ formatarMoeda(chartMinPrice) }}</span>
+            <span class="stat-value stat-value--down">{{ formatarMoeda(historico.length ? Math.min(...historico.map((n) => n.preco)) : ativoAtivo.precoAtual) }}</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Máx.</span>
-            <span class="stat-value stat-value--up">{{ formatarMoeda(chartMaxPrice) }}</span>
+            <span class="stat-value stat-value--up">{{ formatarMoeda(historico.length ? Math.max(...historico.map((n) => n.preco)) : ativoAtivo.precoAtual) }}</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">Abertura</span>
-            <span class="stat-value">{{ formatarMoeda(candles[0]?.open ?? 0) }}</span>
+            <span class="stat-label">Volume (ações)</span>
+            <span class="stat-value">{{ formatarQuantidade(ativoAtivo.volumeQuantidade) }}</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">Últ. Fech.</span>
-            <span class="stat-value">{{ formatarMoeda(candles[candles.length - 1]?.close ?? 0) }}</span>
+            <span class="stat-label">Volume financeiro</span>
+            <span class="stat-value">{{ formatarMoeda(ativoAtivo.volumeFinanceiro) }}</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Negócios</span>
+            <span class="stat-value">{{ formatarQuantidade(ativoAtivo.negociacoes) }}</span>
           </div>
         </div>
 
@@ -1193,9 +1264,10 @@ onUnmounted(() => {
 
 .legend-dot--up { background: rgba(16,185,129,0.75); }
 .legend-dot--down { background: rgba(239,68,68,0.75); }
+.legend-dot--volume { background: rgba(148,163,184,0.45); }
 .legend-dot--line {
   background: transparent;
-  border-bottom: 2px dashed rgba(6,182,212,0.5);
+  border-bottom: 2px solid #10b981;
   width: 16px;
   height: 0;
   border-radius: 0;
@@ -1210,7 +1282,7 @@ onUnmounted(() => {
 
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 1px;
   background: rgba(148,163,184,0.07);
   border-top: 1px solid rgba(148,163,184,0.07);
@@ -1718,5 +1790,135 @@ onUnmounted(() => {
   .stats-row {
     grid-template-columns: repeat(2, 1fr);
   }
+
+  .col-ativos {
+    max-height: none;
+  }
+
+  .ativos-list {
+    max-height: 220px;
+  }
+}
+.ativo-row__volume {
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.sala-painel {
+  border-top: 1px solid rgba(148,163,184,0.07);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sala-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sala-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.sala-indicador {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16,185,129,0.6);
+}
+
+.sala-indicador--off {
+  background: #64748b;
+  box-shadow: none;
+}
+
+.sala-contagem {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.sala-aviso {
+  font-size: 0.68rem;
+  color: #fbbf24;
+  line-height: 1.4;
+}
+
+.sala-lista {
+  list-style: none;
+  max-height: 150px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sala-participante {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.sala-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  background: rgba(96,165,250,0.15);
+  color: #60a5fa;
+  flex-shrink: 0;
+}
+
+.sala-nome {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sala-hora {
+  font-size: 0.62rem;
+  color: var(--text-muted);
+}
+
+.sala-vazia {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.sala-botao {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(239,68,68,0.35);
+  background: rgba(239,68,68,0.08);
+  color: #f87171;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sala-botao--entrar {
+  border-color: rgba(16,185,129,0.35);
+  background: rgba(16,185,129,0.1);
+  color: #34d399;
 }
 </style>

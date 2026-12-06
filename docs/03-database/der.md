@@ -2,7 +2,7 @@
 
 ## 1. Objetivo
 
-Descrever o modelo relacional implementado no PostgreSQL 17 pelas migrations Flyway V1 a V10 (`backend/src/main/resources/db/migration`). A primeira versão deste documento ([issue #6](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/6)) era o modelo planejado. A seção 6 lista o que mudou na implementação.
+Descrever o modelo relacional implementado no PostgreSQL 17 pelas migrations Flyway V1 a V11 (`backend/src/main/resources/db/migration`). A primeira versão deste documento ([issue #6](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/6)) era o modelo planejado. A seção 6 lista o que mudou na implementação.
 
 O Hibernate apenas valida o modelo (`ddl-auto: validate`). Toda mudança de esquema passa por uma nova migration.
 
@@ -52,6 +52,7 @@ erDiagram
         bigint ativo_id FK
         int quantidade
         int quantidade_reservada
+        numeric preco_medio
     }
     ORDEM {
         bigint id PK
@@ -125,7 +126,7 @@ As tabelas `spring_session` e `spring_session_attributes` (V7) seguem o esquema 
 | `usuario` | V1 | Investidores humanos e agentes, com credenciais e caixa (`saldo_caixa`, `saldo_reservado`) |
 | `carteira` | V1 | Carteira de cada usuário (1:1) |
 | `ativo` | V1, V4 | Ações negociáveis, preço atual e contador da sequência de chegada das ordens |
-| `posicao` | V3 | Quantidade e reserva de cada ativo por usuário |
+| `posicao` | V3, V11 | Quantidade, reserva e preço médio de cada ativo por usuário |
 | `ordem` | V2, V3, V4, V6, V9, V10 | Ordens limitadas, com status, reserva, sequência, chave de idempotência e código de rastreio |
 | `negociacao` | V5 | Execuções entre uma ordem de compra e uma de venda |
 | `spring_session`, `spring_session_attributes` | V7 | Sessões HTTP persistentes |
@@ -145,6 +146,7 @@ As tabelas `spring_session` e `spring_session_attributes` (V7) seguem o esquema 
    - preços e quantidades de ordens e negociações positivos;
    - `saldo_caixa >= 0` e `0 <= saldo_reservado <= saldo_caixa`;
    - `0 <= quantidade_reservada <= quantidade`;
+   - `preco_medio` nulo ou positivo;
    - `0 <= quantidade_restante <= quantidade_original`;
    - variação do evento entre 0 e 50%.
 3. **Domínios (`CHECK ... IN`):** `usuario.tipo`, `ordem.tipo`, `ordem.status`, `agente.perfil`, `atividade_agente.acao`, `atividade_agente.resultado`, `evento_economico.tipo` e `conexao_cliente.motivo`.
@@ -171,7 +173,7 @@ As tabelas `spring_session` e `spring_session_attributes` (V7) seguem o esquema 
 | `POSICAO_CARTEIRA` ligada a `CARTEIRA` | `posicao` ligada a `usuario` | O dono das reservas e dos locks é o usuário; ligar direto evita um join em toda operação |
 | `EVENTO_ATIVO` (eventos N:N com ativos) | `evento_economico.ativo_id` | Cada evento de queda afeta um ativo |
 | Perfis Conservador, Moderado e Agressivo em `usuario` | Tabela `agente` com Conservador e Agressivo | Separa a situação do agente (`executando`) dos dados de usuário |
-| Preço médio na posição | Ainda não existe | A API não devolve `precoMedio` e a Carteira mostra "—". Pendência do Home Broker (item 5.1 do enunciado) |
+| Preço médio na posição | `posicao.preco_medio` (V11) | Custo médio ponderado das compras, usado no lucro/prejuízo da Carteira. A V11 preencheu as posições existentes pela média das compras já registradas |
 | — | `spring_session*`, `conexao_cliente`, `atividade_agente`, `chave_idempotencia`, `rastreio` | Sessões persistentes (R9 e R11), detecção de falhas (R11), auditoria dos agentes (R10), idempotência (R11) e observabilidade (R13) |
 
 ## 7. Referências

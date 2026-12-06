@@ -1,4 +1,5 @@
 <script setup>
+import mercadoTempoReal from '@/services/mercadoTempoReal'
 import { computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useLivroOfertasStore } from '@/stores/livroOfertasStore'
@@ -89,10 +90,10 @@ onUnmounted(() => {
         <span
           class="livro-live"
           :class="livroStore.tempoReal ? 'livro-live--on' : 'livro-live--off'"
-          :title="livroStore.tempoReal ? 'Atualizando em tempo real' : 'Tempo real desconectado, reconectando'"
+          :title="!mercadoTempoReal.naSala.value ? 'Você saiu da sala do mercado' : livroStore.tempoReal ? 'Atualizando em tempo real' : 'Tempo real desconectado, reconectando'"
         >
           <span class="livro-live__dot"></span>
-          {{ livroStore.tempoReal ? 'Ao vivo' : 'Reconectando' }}
+          {{ !mercadoTempoReal.naSala.value ? 'Fora da sala' : livroStore.tempoReal ? 'Ao vivo' : 'Reconectando' }}
         </span>
         <span class="livro-hora">{{ formatarHora(livroStore.atualizadoEm) }}</span>
         <button

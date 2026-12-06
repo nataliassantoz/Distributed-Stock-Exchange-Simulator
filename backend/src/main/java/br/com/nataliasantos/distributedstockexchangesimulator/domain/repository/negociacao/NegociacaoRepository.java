@@ -11,6 +11,16 @@ import java.util.List;
 
 public interface NegociacaoRepository extends JpaRepository<Negociacao, Long> {
     @Query("""
+            select new br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.negociacao.VolumeAtivo(
+                compra.ativo.id, sum(negociacao.quantidade), sum(negociacao.precoExecucao * negociacao.quantidade),
+                count(negociacao))
+            from Negociacao negociacao
+            join negociacao.ordemCompra compra
+            group by compra.ativo.id
+            """)
+    List<VolumeAtivo> somarVolumePorAtivo();
+
+    @Query("""
             select negociacao from Negociacao negociacao
             join fetch negociacao.ordemCompra compra
             join fetch compra.ativo ativo

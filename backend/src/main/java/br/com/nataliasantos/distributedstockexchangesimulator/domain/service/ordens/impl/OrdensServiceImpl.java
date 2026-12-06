@@ -22,6 +22,7 @@ import br.com.nataliasantos.distributedstockexchangesimulator.domain.repository.
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.matching.MatchingEngine;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ordens.OrdensService;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.ordens.utils.OrdensUtil;
+import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.OrdemRecusada;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.mercado.MercadoAtualizado;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -90,6 +91,8 @@ public class OrdensServiceImpl implements OrdensService {
             rastro.registrar(EtapaOrdem.ORDER_REJECTED, rastreio, null, idInvestidor, null, RastroOrdem.detalhes(
                     "operacao", OPERACAO_REGISTRAR, "status", erro.getStatusCode().value(), "motivo", erro.getReason()));
             metricas.concluir(amostra, OPERACAO_REGISTRAR, RESULTADO_RECUSADA);
+            eventos.publishEvent(new OrdemRecusada(idInvestidor, request.ativo(), request.tipo(), request.quantidade(),
+                    request.preco(), erro.getStatusCode().value(), erro.getReason(), rastreio));
             throw erro;
         } catch (RuntimeException erro) {
             rastro.registrar(EtapaOrdem.ORDER_REJECTED, rastreio, null, idInvestidor, null, RastroOrdem.detalhes(
@@ -231,7 +234,7 @@ public class OrdensServiceImpl implements OrdensService {
         posicaoVendedor.consumirReserva(quantidade);
         var posicaoComprador = posicaoRepository.findByUsuarioIdAndAtivoId(comprador.getId(), ativo.getId())
                 .orElseGet(() -> posicaoRepository.save(new Posicao(comprador, ativo)));
-        posicaoComprador.creditar(quantidade);
+        posicaoComprador.creditar(quantidade, preco);
 
         ativo.setPrecoAtual(preco);
         negociacaoRepository.save(negociacao);

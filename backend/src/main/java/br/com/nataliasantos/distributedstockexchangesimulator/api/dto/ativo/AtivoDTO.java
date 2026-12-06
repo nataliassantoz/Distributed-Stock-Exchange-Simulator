@@ -8,6 +8,7 @@ public final class AtivoDTO {
     public static final class Response {
         private Response() {}
 
-        public record Ativo(Long id, String codigo, String nome, BigDecimal precoAtual) {}
+        public record Ativo(Long id, String codigo, String nome, BigDecimal precoAtual, BigDecimal variacaoPercentual,
+                            long volumeQuantidade, BigDecimal volumeFinanceiro, long negociacoes) {}
     }
 }

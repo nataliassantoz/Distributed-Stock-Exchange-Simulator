@@ -53,15 +53,18 @@ class CargaTest {
     @Autowired AgentesService agentesService;
     @Autowired JdbcTemplate jdbc;
     @Value("${spring.datasource.url}") String banco;
+    @Value("${carga.participantes:5,20}") int[] niveis;
+    @Value("${carga.limite-nominal:50}") int limiteNominal;
+    @Value("${carga.p95-maximo-ms:2000}") long p95Maximo;
 
     @Test
-    void sistemaRespondeCom5E20ParticipantesSimultaneosSemInconsistencias() throws Exception {
+    void sistemaSuportaParticipantesSimultaneosSemInconsistencias() throws Exception {
         long ativo = ativos.save(new Ativo("CG%03d".formatted(System.currentTimeMillis() % 1000), "Ativo de carga",
                 new BigDecimal("50.00"), 100_000)).getId();
         agentes.findAll().forEach(agente -> agentesService.iniciar(agente.getId()));
         try {
             var resultados = new ArrayList<Resultado>();
-            for (int participantes : new int[]{5, 20}) {
+            for (int participantes : niveis) {
                 var clientes = new ArrayList<Investidor>();
                 for (int i = 0; i < participantes; i++) clientes.add(criarInvestidor(ativo));
                 var antes = totais(ativo);
@@ -71,11 +74,16 @@ class CargaTest {
                 Thread.sleep(600);
                 verificarConsistencia(ativo, antes);
                 agentes.findAll().forEach(agente -> agentesService.iniciar(agente.getId()));
-
-                assertEquals(0, resultado.erros(), () -> "Erros na carga com " + participantes + ": " + resultado.amostraErros());
-                assertTrue(resultado.percentil(95) < 2_000, "p95 acima de 2 s com " + participantes + " participantes");
             }
             gravarRelatorio(resultados);
+            for (var resultado : resultados) {
+                assertEquals(0, resultado.erros(),
+                        () -> "Erros na carga com " + resultado.participantes() + ": " + resultado.amostraErros());
+                if (resultado.participantes() <= limiteNominal) {
+                    assertTrue(resultado.percentil(95) < p95Maximo,
+                            "p95 acima de " + p95Maximo + " ms com " + resultado.participantes() + " participantes");
+                }
+            }
         } finally {
             agentes.findAll().forEach(agente -> agentesService.parar(agente.getId()));
         }
@@ -87,6 +95,8 @@ class CargaTest {
         var erros = Collections.synchronizedList(new ArrayList<String>());
         var recusadas = new AtomicInteger();
         var mensagens = new AtomicInteger();
+        var execucoes = Collections.synchronizedList(new ArrayList<Long>());
+        long negociacoesAntes = contarNegociacoes(ativo);
         var sockets = new ArrayList<WebSocket>();
         for (var cliente : clientes) {
             sockets.add(cliente.http.conectarWebSocket("/ws/mercado", new WebSocket.Listener() {
@@ -101,6 +111,7 @@ class CargaTest {
 
         long inicio;
         long fim;
+        var monitor = new MonitorRecursos();
         try (var executor = Executors.newFixedThreadPool(participantes)) {
             var largada = new CountDownLatch(participantes);
             var futuros = new ArrayList<Future<?>>();
@@ -108,14 +119,16 @@ class CargaTest {
                 futuros.add(executor.submit(() -> {
                     largada.countDown();
                     largada.await(10, TimeUnit.SECONDS);
-                    operar(cliente, ativo, tempos, erros, recusadas);
+                    operar(cliente, ativo, tempos, erros, recusadas, execucoes);
                     return null;
                 }));
             }
             inicio = System.nanoTime();
-            for (var futuro : futuros) futuro.get(5, TimeUnit.MINUTES);
+            monitor.iniciar();
+            for (var futuro : futuros) futuro.get(10, TimeUnit.MINUTES);
             fim = System.nanoTime();
         } finally {
+            monitor.parar();
             sockets.forEach(WebSocket::abort);
             clientes.forEach(cliente -> cliente.http.close());
         }
@@ -129,12 +142,22 @@ class CargaTest {
             Collections.sort(lista);
             porOperacao.put(operacao, lista);
         }
+        var tempoExecucoes = new ArrayList<>(execucoes);
+        Collections.sort(tempoExecucoes);
         return new Resultado(participantes, todos, porOperacao, (fim - inicio) / 1_000_000, erros.size(),
-                List.copyOf(erros.subList(0, Math.min(3, erros.size()))), recusadas.get(), mensagens.get());
+                List.copyOf(erros.subList(0, Math.min(3, erros.size()))), recusadas.get(), mensagens.get(),
+                tempoExecucoes, contarNegociacoes(ativo) - negociacoesAntes, monitor.cpuMedia(), monitor.cpuMaxima(),
+                monitor.memoriaMaximaMb());
+    }
+
+    private long contarNegociacoes(long ativo) {
+        return jdbc.queryForObject("""
+                select count(*) from negociacao n join ordem o on o.id = n.ordem_compra_id where o.ativo_id = ?
+                """, Long.class, ativo);
     }
 
     private void operar(Investidor investidor, long ativo, Map<String, List<Long>> tempos, List<String> erros,
-                        AtomicInteger recusadas) throws Exception {
+                        AtomicInteger recusadas, List<Long> execucoes) throws Exception {
         var aleatorio = new Random(investidor.id);
         for (int i = 0; i < ITERACOES; i++) {
             var tipo = (i + investidor.id) % 2 == 0 ? "COMPRA" : "VENDA";
@@ -145,9 +168,12 @@ class CargaTest {
                 recusadas.incrementAndGet();
             } else if (envio.status() != 201) {
                 erros.add("POST /ordens -> " + envio.status());
-            } else if (i % 3 == 2) {
+            } else {
                 var ordem = investidor.http.dados(envio.resposta());
-                if ("PENDENTE".equals(ordem.get("status").asString())) {
+                if (ordem.get("quantidadeRestante").asInt() < ordem.get("quantidade").asInt()) {
+                    execucoes.add(envio.duracao());
+                }
+                if (i % 3 == 2 && "PENDENTE".equals(ordem.get("status").asString())) {
                     var cancelamento = medir(tempos, "Cancelar ordem", () ->
                             investidor.http.enviar("DELETE", "/ordens/" + ordem.get("id").asLong(), null, investidor.csrf));
                     if (cancelamento.status() == 409) recusadas.incrementAndGet();
@@ -168,7 +194,7 @@ class CargaTest {
         var resposta = requisicao.enviar();
         long duracao = (System.nanoTime() - inicio) / 1_000;
         tempos.computeIfAbsent(operacao, chave -> Collections.synchronizedList(new ArrayList<>())).add(duracao);
-        return new Medida(resposta.statusCode(), resposta);
+        return new Medida(resposta.statusCode(), resposta, duracao);
     }
 
     private Investidor criarInvestidor(long ativo) throws Exception {
@@ -222,22 +248,42 @@ class CargaTest {
                 + " ciclos de: enviar ordem (compra ou venda entre R$ 49,50 e R$ 50,50), cancelar a cada 3 ciclos, consultar livro e saldo.");
         linhas.add("- Os 2 agentes automatizados operam ao mesmo tempo (a cada 500 ms e 250 ms).");
         linhas.add("");
+        linhas.add("- Os níveis acima de " + limiteNominal + " participantes são de sobrecarga: a consistência continua obrigatória, mas o p95 só é registrado.");
+        linhas.add("- CPU e memória são do processo de teste, que roda o servidor e os clientes ao mesmo tempo (amostra a cada 250 ms).");
+        linhas.add("");
         linhas.add("| Participantes | Requisições | Erros | Recusadas (409) | Duração (s) | Vazão (req/s) | Média (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Máx. (ms) | Mensagens WS |");
         linhas.add("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         for (var r : resultados) {
             linhas.add("| %d | %d | %d | %d | %.1f | %.0f | %.1f | %.1f | %.1f | %.1f | %.1f | %d |".formatted(r.participantes(),
                     r.tempos().size(), r.erros(), r.recusadas(), r.duracaoMs() / 1000.0,
-                    r.tempos().size() * 1000.0 / r.duracaoMs(), r.media(), r.percentil(50) , r.percentil(95),
+                    r.tempos().size() * 1000.0 / r.duracaoMs(), r.media(), r.percentil(50), r.percentil(95),
                     r.percentil(99), r.percentil(100), r.mensagens()));
         }
         linhas.add("");
-        linhas.add("| Operação | p50 com 5 (ms) | p95 com 5 (ms) | p50 com 20 (ms) | p95 com 20 (ms) |");
-        linhas.add("| --- | --- | --- | --- | --- |");
+        linhas.add("| Participantes | Ordens/s | Negociações | Negociações/s | Execução p50 (ms) | Execução p95 (ms) | CPU média (%) | CPU máx. (%) | Heap máx. (MB) |");
+        linhas.add("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+        for (var r : resultados) {
+            linhas.add("| %d | %.0f | %d | %.0f | %.1f | %.1f | %.0f | %.0f | %.0f |".formatted(r.participantes(),
+                    r.ordensPorSegundo(), r.negociacoes(), r.negociacoes() * 1000.0 / r.duracaoMs(),
+                    Resultado.percentil(r.execucoes(), 50), Resultado.percentil(r.execucoes(), 95),
+                    r.cpuMedia(), r.cpuMaxima(), r.memoriaMb()));
+        }
+        linhas.add("");
+        var cabecalho = new StringBuilder("| Operação |");
+        var separador = new StringBuilder("| --- |");
+        for (var r : resultados) {
+            cabecalho.append(" p50 com %d (ms) | p95 com %d (ms) |".formatted(r.participantes(), r.participantes()));
+            separador.append(" --- | --- |");
+        }
+        linhas.add(cabecalho.toString());
+        linhas.add(separador.toString());
         for (var operacao : resultados.getFirst().porOperacao().keySet()) {
-            var cinco = resultados.get(0).porOperacao().get(operacao);
-            var vinte = resultados.get(1).porOperacao().get(operacao);
-            linhas.add("| %s | %.1f | %.1f | %.1f | %.1f |".formatted(operacao, Resultado.percentil(cinco, 50),
-                    Resultado.percentil(cinco, 95), Resultado.percentil(vinte, 50), Resultado.percentil(vinte, 95)));
+            var linha = new StringBuilder("| " + operacao + " |");
+            for (var r : resultados) {
+                var valores = r.porOperacao().get(operacao);
+                linha.append(" %.1f | %.1f |".formatted(Resultado.percentil(valores, 50), Resultado.percentil(valores, 95)));
+            }
+            linhas.add(linha.toString());
         }
         linhas.add("");
         linhas.add("Consistência após cada cenário: caixa total e quantidade de ações preservados, reservas iguais às ordens abertas, nenhum saldo negativo.");
@@ -255,12 +301,56 @@ class CargaTest {
         java.net.http.HttpResponse<String> enviar() throws Exception;
     }
 
-    private record Medida(int status, java.net.http.HttpResponse<String> resposta) {}
+    private record Medida(int status, java.net.http.HttpResponse<String> resposta, long duracao) {}
+
+    private static class MonitorRecursos {
+        private final com.sun.management.OperatingSystemMXBean sistema =
+                (com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+        private final java.lang.management.MemoryMXBean memoria = java.lang.management.ManagementFactory.getMemoryMXBean();
+        private final List<Double> cargas = Collections.synchronizedList(new ArrayList<>());
+        private volatile long maiorHeap;
+        private java.util.concurrent.ScheduledExecutorService agenda;
+
+        void iniciar() {
+            agenda = Executors.newSingleThreadScheduledExecutor();
+            agenda.scheduleAtFixedRate(() -> {
+                double carga = sistema.getProcessCpuLoad();
+                if (carga >= 0) cargas.add(carga * 100);
+                maiorHeap = Math.max(maiorHeap, memoria.getHeapMemoryUsage().getUsed());
+            }, 0, 250, TimeUnit.MILLISECONDS);
+        }
+
+        void parar() {
+            if (agenda != null) agenda.shutdownNow();
+        }
+
+        double cpuMedia() {
+            synchronized (cargas) {
+                return cargas.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+            }
+        }
+
+        double cpuMaxima() {
+            synchronized (cargas) {
+                return cargas.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+            }
+        }
+
+        double memoriaMaximaMb() {
+            return maiorHeap / 1024.0 / 1024.0;
+        }
+    }
 
     private record Investidor(long id, HttpTestUtil http, JsonNode csrf) {}
 
     private record Resultado(int participantes, List<Long> tempos, Map<String, List<Long>> porOperacao, long duracaoMs,
-                             int erros, List<String> amostraErros, int recusadas, int mensagens) {
+                             int erros, List<String> amostraErros, int recusadas, int mensagens,
+                             List<Long> execucoes, long negociacoes, double cpuMedia, double cpuMaxima,
+                             double memoriaMb) {
+        double ordensPorSegundo() {
+            return porOperacao.get("Enviar ordem").size() * 1000.0 / duracaoMs;
+        }
+
         double media() {
             return tempos.stream().mapToLong(Long::longValue).average().orElse(0) / 1000.0;
         }

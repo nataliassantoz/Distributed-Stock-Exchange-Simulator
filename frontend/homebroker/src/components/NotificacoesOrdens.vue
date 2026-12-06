@@ -28,7 +28,7 @@ onUnmounted(() => store.parar())
 
 function abrir(notificacao) {
   store.remover(notificacao.id)
-  const destinos = { evento: '/simulacao', recuperacao: '/carteira' }
+  const destinos = { evento: '/simulacao', recuperacao: '/carteira', recusada: '/ordens', sala: '/mercado' }
   router.push(destinos[notificacao.tipo] ?? '/minhas-ordens')
 }
 </script>
@@ -103,6 +103,8 @@ function abrir(notificacao) {
 .notificacao--cancelada .notificacao__barra { background: #fbbf24; }
 .notificacao--evento .notificacao__barra { background: #a78bfa; }
 .notificacao--recuperacao .notificacao__barra { background: #22d3ee; }
+.notificacao--recusada .notificacao__barra { background: #ef4444; }
+.notificacao--sala .notificacao__barra { background: #60a5fa; }
 
 .notificacao__corpo {
   flex: 1;

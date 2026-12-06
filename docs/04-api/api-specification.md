@@ -91,6 +91,7 @@ O id real da sessão nunca aparece no JSON. Login e `/api/sessoes` devolvem só 
 | GET | `/api/sessoes/atual` | Sim | Não | 200 | [4.2](#42-sessões-e-investidores-conectados) |
 | GET | `/api/sessoes` | Sim | Não | 200 | [4.2](#42-sessões-e-investidores-conectados) |
 | GET | `/mercado/investidores` | Sim | Não | 200 | [4.2](#42-sessões-e-investidores-conectados) |
+| GET | `/api/sala` | Sim | Não | 200 | [4.2](#42-sessões-e-investidores-conectados) |
 | GET | `/api/ativos` | Sim | Não | 200 | [4.3](#43-ativos-livro-de-ofertas-e-negociações) |
 | GET | `/api/ativos/{ativoId}/livro-ofertas` | Sim | Não | 200 | [4.3](#43-ativos-livro-de-ofertas-e-negociações) |
 | GET | `/api/ativos/{ativoId}/negociacoes` | Sim | Não | 200 | [4.3](#43-ativos-livro-de-ofertas-e-negociações) |
@@ -153,6 +154,7 @@ O id real da sessão nunca aparece no JSON. Login e `/api/sessoes` devolvem só 
 - **`GET /api/sessoes/atual`**: `{ "idSessao", "idUsuario", "dataHoraConexao", "status": "ATIVA" }` da sessão atual. Responde 404 se a sessão não estiver mais ativa.
 - **`GET /api/sessoes`**: lista as sessões ativas do usuário autenticado, por exemplo duas abas ou dois navegadores.
 - **`GET /mercado/investidores`**: investidores com sessão ativa: `{ "idUsuario", "nome", "dataHoraConexao", "quantidadeSessoes" }`.
+- **`GET /api/sala`**: quem está na sala do mercado, isto é, com pelo menos um WebSocket aberto em `/ws/mercado`: `{ "presente", "quantidade", "participantes": [ { "investidorId", "nome", "entrouEm" } ] }`. `presente` diz se o próprio investidor está na sala; a lista vem em ordem de entrada. Entrar e sair da sala é abrir e fechar o WebSocket (seção 5).
 
 ### 4.3. Ativos, livro de ofertas e negociações
 
@@ -161,7 +163,9 @@ O id real da sessão nunca aparece no JSON. Login e `/api/sessoes` devolvem só 
 - Os dois filtros são opcionais e buscam por trecho do texto, sem diferenciar maiúsculas.
 - Com os dois filtros, o ativo precisa atender a ambos.
 - `%` e `_` são tratados como texto.
-- Cada item: `{ "id", "codigo", "nome", "precoAtual" }`. Sem resultado, a resposta é 200 com lista vazia.
+- Cada item: `{ "id", "codigo", "nome", "precoAtual", "variacaoPercentual", "volumeQuantidade", "volumeFinanceiro", "negociacoes" }`. Sem resultado, a resposta é 200 com lista vazia.
+- `variacaoPercentual = (precoAtual - precoInicial) / precoInicial x 100`, com duas casas: a variação desde a abertura da simulação.
+- `volumeQuantidade`, `volumeFinanceiro` e `negociacoes` somam todas as negociações do ativo (ações, valor em R$ e número de negócios). Um ativo sem negócios tem os três zerados.
 
 **`GET /api/ativos/{ativoId}/livro-ofertas`**: ofertas pendentes do ativo.
 
@@ -250,7 +254,10 @@ Content-Type: application/json
 ### 4.5. Saldo, carteira e negociações do investidor
 
 - **`GET /mercado/investidores/me/saldo`**: `{ "saldoCaixa", "saldoReservado", "saldoDisponivel" }`, onde `saldoDisponivel = saldoCaixa - saldoReservado`.
-- **`GET /mercado/investidores/me/ativos`**: posições da carteira: `{ "id", "codigo", "nome", "precoAtual", "quantidade", "quantidadeReservada" }`.
+- **`GET /mercado/investidores/me/ativos`**: posições da carteira: `{ "id", "codigo", "nome", "precoAtual", "quantidade", "quantidadeReservada", "precoMedio", "custoTotal", "valorAtual", "resultado", "resultadoPercentual" }`.
+  - `precoMedio` é o custo médio ponderado das compras: a cada compra, `(precoMedio x quantidade + preço x comprada) / (quantidade + comprada)`. Vendas não mudam o preço médio; quando a posição zera, ele é apagado.
+  - `custoTotal = precoMedio x quantidade`, `valorAtual = precoAtual x quantidade`, `resultado = valorAtual - custoTotal` (lucro se positivo, prejuízo se negativo) e `resultadoPercentual = resultado / custoTotal x 100`.
+  - Posições recebidas sem compra, como as ações iniciais dadas pelo script de demonstração, usam o preço do ativo naquele momento como custo. Sem custo conhecido, `precoMedio`, `custoTotal`, `resultado` e `resultadoPercentual` vêm `null`.
 - **`GET /mercado/investidores/me/negociacoes`**: negociações em que o investidor comprou ou vendeu: `{ "id", "ativo", "codigoAtivo", "lado", "ordem", "quantidade", "preco", "valor", "executadaEm" }`.
 
 Não há rota que altere saldo ou carteira diretamente: eles só mudam por ordens e negociações. `PATCH` no saldo responde 405, e `/mercado/investidores/{outroId}/saldo` responde 404.
@@ -329,6 +336,10 @@ O funcionamento está explicado em [Agentes automatizados e eventos econômicos]
 | `ORDEM_ATUALIZADA` | Só o dono da ordem | `ordemId`, `ativoId`, `codigoAtivo`, `lado`, `status`, `quantidade`, `quantidadeRestante`, `quantidadeExecutadaAgora`, `precoExecucao`, `emitidoEm` |
 | `EVENTO_ECONOMICO` | Todos | `eventoId`, `ativoId`, `codigoAtivo`, `variacaoPercentual`, `descricao`, `precoReferenciaAnterior`, `precoReferencia`, `emitidoEm` |
 | `INVESTIDORES_CONECTADOS` | Todos | `quantidade` |
+| `ORDEM_RECUSADA` | Só o investidor que enviou, em todas as abas | `ativoId`, `lado`, `quantidade`, `preco`, `status` (400, 404 ou 409), `motivo`, `rastreio`, `emitidoEm`. Enviada no momento da recusa, além da resposta HTTP |
+| `SALA_MERCADO` | Todos | `evento` (`ENTRADA` ou `SAIDA`), `investidorId`, `nome`, `motivo` (na saída: `ENCERRADA_PELO_CLIENTE`, `QUEDA_DE_REDE`, `SEM_RESPOSTA` etc.), `presentes`, `emitidoEm` |
+
+**Sala do mercado.** Um investidor entra na sala quando abre o primeiro WebSocket e sai quando fecha o último; outras abas do mesmo investidor não geram novos avisos. O botão **Sair da sala** do Home Broker fecha o WebSocket com o código 1000 e para a reconexão automática; **Entrar na sala** reabre e faz a recuperação de estado.
 
 O WebSocket serve para avisar o cliente, não é a fonte oficial dos dados. Depois de uma reconexão, o cliente consulta `GET /api/conexoes/recuperacao` (seção 4.6).
 

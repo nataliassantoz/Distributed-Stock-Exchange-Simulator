@@ -7,6 +7,9 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
@@ -32,14 +35,27 @@ public class Posicao {
     @Column(name = "quantidade_reservada", nullable = false)
     private int quantidadeReservada;
 
+    @Column(name = "preco_medio", precision = 19, scale = 4)
+    private BigDecimal precoMedio;
+
     public Posicao(Usuario usuario, Ativo ativo) {
         this.usuario = usuario;
         this.ativo = ativo;
         this.quantidade = 0;
     }
 
-    public void creditar(int unidades) {
+    public void creditar(int unidades, BigDecimal preco) {
+        var custoAnterior = custoBase().multiply(BigDecimal.valueOf(quantidade));
+        var custoNovo = preco.multiply(BigDecimal.valueOf(unidades));
         quantidade = Math.addExact(quantidade, unidades);
+        precoMedio = custoAnterior.add(custoNovo).divide(BigDecimal.valueOf(quantidade), 4, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal custoBase() {
+        if (precoMedio != null) {
+            return precoMedio;
+        }
+        return quantidade > 0 ? ativo.getPrecoInicial() : BigDecimal.ZERO;
     }
 
     public void consumirReserva(int unidades) {
@@ -48,6 +64,9 @@ public class Posicao {
         }
         liberarReserva(unidades);
         quantidade -= unidades;
+        if (quantidade == 0) {
+            precoMedio = null;
+        }
     }
 
     public int getQuantidadeDisponivel() {
