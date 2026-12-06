@@ -1,91 +1,79 @@
-# Backend — fundação Spring Boot
+# Backend
 
-Requisitos: Java 21, Docker e Docker Compose. O Maven Wrapper está incluído.
-Execute os comandos abaixo em `backend/`.
+API REST, WebSocket, Matching Engine e agentes do simulador, em Spring Boot 4.1 com Java 21.
 
-## Configuração e execução local
+Para subir o sistema completo (banco, backend e Home Broker), siga o [guia de execução](../docs/00-getting-started/setup-and-run.md). Este arquivo trata só do backend.
+
+## Estrutura
+
+```text
+src/main/java/.../distributedstockexchangesimulator
+├── api/          Controllers REST, DTOs, WebSocket e tratamento global de erros
+├── core/         Configuração (segurança, WebSocket), enums, observabilidade e auditoria de segurança
+└── domain/       Entidades, repositórios e serviços (ordens, matching, agentes, eventos, sessões…)
+src/main/resources
+├── application.yml
+└── db/migration/ Migrations Flyway V1 a V11
+src/test/java/    76 testes automatizados (25 classes)
+bruno/            Coleção Bruno com as requisições da API
+scripts/          Dados de demonstração (ativos e saldo de investidores)
+```
+
+## Executar
+
+Com Docker, a partir desta pasta:
 
 ```bash
 cp .env.example .env
-# Edite .env e defina POSTGRES_PASSWORD antes de continuar.
-docker compose up -d --wait postgres
+docker compose --profile app up -d --build
+```
 
-# Bash: exporte as variáveis para o processo Java.
-set -a
-source .env
-set +a
+Antes do `up`, preencha `POSTGRES_PASSWORD` no `.env`.
+
+Fora do Docker, por exemplo na IDE, com o banco no Docker:
+
+```bash
+docker compose up -d --wait postgres
+set -a; source .env; set +a
 ./mvnw spring-boot:run
 ```
 
-Se já houver `.env`, preserve seu conteúdo. Compose lê esse arquivo automaticamente;
-o Maven e o Java precisam das variáveis exportadas no terminal (ou configuradas na IDE).
-No Windows, configure POSTGRES_PASSWORD no ambiente e use `mvnw.cmd`.
+No Windows, sem Git Bash, use `mvnw.cmd` e defina `POSTGRES_PASSWORD` no ambiente.
 
-A API usa `localhost:8080`. O PostgreSQL usa `localhost:5433`, banco `stock_exchange`
-e usuário `stock_user`. Overrides opcionais: `DB_URL`, `DB_USER` e `DB_PASSWORD`.
-Sem DB_PASSWORD, a aplicação utiliza POSTGRES_PASSWORD, assim como o Compose.
+## Configuração
 
-## Validação
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | obrigatória | Senha do banco. Alterar depois que o volume existe não muda a senha do banco |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | `localhost:5433/stock_exchange`, `stock_user`, `POSTGRES_PASSWORD` | Conexão JDBC |
+| `APP_PORT` / `FRONT_PORT` | `8080` / `8081` | Portas publicadas em `127.0.0.1` |
+| `LOG_FORMATO` | `logstash` | Formato dos logs no contêiner. Vazio volta ao texto simples |
+| `LOG_ORDENS` | `INFO` | Nível do logger `mercado.ordens` |
+| `SESSION_COOKIE_SECURE` | `false` | Use `true` atrás de HTTPS |
 
-Em outro terminal:
+Parâmetros de negócio no `application.yml`:
 
-```bash
-curl --fail http://localhost:8080/actuator/health
-# Esperado: HTTP 200 e campo "status": "UP"
-docker compose exec postgres psql -U stock_user -d stock_exchange \
-  -c 'SELECT * FROM flyway_schema_history;'
-```
+- `seguranca.login.*`: tentativas, janela e bloqueio do login;
+- `simulacao.agentes.*`: intervalos, capital e ações iniciais dos agentes;
+- `mercado.tempo-real.heartbeat.*`: intervalo e tolerância do ping do WebSocket.
 
-O health check inclui a disponibilidade do datasource. Somente o endpoint health
-é exposto, sem detalhes internos. Capture a resposta no navegador para a evidência
-solicitada pela issue #9.
-
-O Flyway inicializa o histórico no banco. Ainda não existem entidades nem migrations
-de negócio; os próximos scripts devem ser criados em `src/main/resources/db/migration`.
-O Hibernate apenas valida o modelo (`ddl-auto: validate`).
-
-O build padrão não exige PostgreSQL nem credenciais locais:
+## Testes
 
 ```bash
-./mvnw clean install
-```
-
-Ainda não há testes unitários nesta fundação. Os dois testes existentes são de
-integração e executam somente com o perfil Maven `integration`, pelo Failsafe.
-Para validar inicialização, conexão real ao PostgreSQL, histórico do Flyway e HTTP:
-
-```bash
-docker compose up -d --wait postgres
-set -a
-source .env
-set +a
-# DB_PASSWORD tem prioridade; remova um valor antigo se quiser usar POSTGRES_PASSWORD.
-unset DB_PASSWORD
+./mvnw test
+./mvnw test -Dtest=OrdensTest
 ./mvnw clean verify -Pintegration
 ```
 
-O perfil exige banco disponível e credenciais válidas. Falhas de integração continuam
-fazendo o comando falhar; os testes não são desativados nesse perfil.
+- `./mvnw test` roda toda a suíte com H2 e as migrations reais, sem Docker.
+- `-Pintegration` valida PostgreSQL, Flyway e health check com o banco do Docker. Exige as variáveis do `.env` exportadas.
 
-Para parar o banco preservando os dados: `docker compose stop postgres`.
-Se aparecer falha de autenticação, confira se a senha corresponde à usada quando o
-volume foi inicializado. Alterar `.env` não altera a senha de um banco já existente.
+O que cada classe cobre está no [relatório de testes](../docs/05-tests/README.md).
 
-## Estrutura e escopo
+## Documentação
 
-Os pacotes `api`, `core` e `domain` estão preservados com `package-info.java`.
-As pastas reservadas ainda não contêm funcionalidades de negócio.
-O Compose desta etapa executa o PostgreSQL; a aplicação roda via Maven/Java.
-Para executar também a API em contêiner (sem iniciar via Maven):
-
-```bash
-docker compose --profile app up -d --build --wait
-```
-
-Se a porta 8080 estiver ocupada, use `APP_PORT=18080 docker compose --profile app up -d --build --wait`
-e consulte `http://localhost:18080/actuator/health`.
-
-O Dockerfile compila com Java 21 e executa o JAR em um JRE 21 com usuário sem privilégios.
-O banco precisa estar saudável antes de a API iniciar. Valide a prontidão da API
-consultando `/actuator/health`; o Compose não define healthcheck para a API.
-Para parar os dois serviços: `docker compose --profile app stop`.
+- [Especificação da API REST e do WebSocket](../docs/04-api/api-specification.md)
+- [Coleção Bruno](bruno/README.md)
+- [Arquitetura](../docs/02-architecture/architecture-diagram.md), [consistência](../docs/02-architecture/consistency-model.md) e [tolerância a falhas](../docs/02-architecture/fault-tolerance.md)
+- [Modelo de dados](../docs/03-database/der.md)
+- [Livro de ofertas](../docs/04-trading/order-book.md), [Matching Engine](../docs/04-trading/matching-engine.md) e [agentes e eventos](../docs/04-trading/agentes-e-eventos.md)

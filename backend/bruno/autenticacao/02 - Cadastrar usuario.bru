@@ -1,0 +1,33 @@
+meta {
+  name: Cadastrar usuario
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/auth/cadastro
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "nome": "{{nome}}",
+    "email": "{{investidorEmail}}",
+    "senha": "{{senha}}"
+  }
+}
+
+tests {
+  test("Usuario criado com identificador unico", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().dados.id).to.be.a("number").and.above(0);
+    expect(res.getBody().dados.email).to.be.a("string").and.not.empty;
+    expect(res.getBody().dados).to.not.have.property("senha");
+    expect(res.getBody().dados).to.not.have.property("senhaHash");
+  });
+}

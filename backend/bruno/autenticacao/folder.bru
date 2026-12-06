@@ -1,0 +1,19 @@
+meta {
+  name: autenticacao
+  seq: 2
+}
+
+auth {
+  mode: inherit
+}
+
+script:pre-request {
+  if (req.getMethod() === "POST") {
+    const resposta = await bru.runRequest("autenticacao/01 - Obter CSRF");
+    const csrf = resposta.data?.dados;
+    if (resposta.status !== 200 || !csrf?.headerName || !csrf?.token) {
+      throw new Error("Não foi possível obter o CSRF da sessão atual.");
+    }
+    req.setHeader(csrf.headerName, csrf.token);
+  }
+}

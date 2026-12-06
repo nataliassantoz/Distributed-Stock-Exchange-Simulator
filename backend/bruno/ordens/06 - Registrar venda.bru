@@ -1,0 +1,55 @@
+meta {
+  name: Registrar venda
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/ordens
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "ativo": {{ordemAtivoId}},
+    "tipo": "VENDA",
+    "quantidade": 10,
+    "preco": 12.50
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("ordemVendaId", res.getBody().dados.id);
+  }
+}
+
+tests {
+  test("Retorna HTTP 201 no envelope ApiResult", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().cdRetorno).to.equal(201);
+  });
+
+  test("Ordem pendente contém os dados solicitados", function () {
+    const pedido = req.getBody();
+    const ordem = res.getBody().dados;
+    expect(ordem.id).to.be.a("number").and.above(0);
+    expect(ordem.investidor).to.be.a("number").and.above(0);
+    expect(ordem.ativo).to.equal(Number(pedido.ativo));
+    expect(ordem.tipo).to.equal(pedido.tipo);
+    expect(ordem.quantidade).to.equal(Number(pedido.quantidade));
+    expect(Number(ordem.preco)).to.equal(Number(pedido.preco));
+    expect(ordem.status).to.equal("PENDENTE");
+    expect(ordem.dataHora).to.be.a("string").and.not.empty;
+    expect(Number.isNaN(Date.parse(ordem.dataHora))).to.equal(false);
+  });
+
+  test("Compra e venda possuem IDs distintos", function () {
+    expect(res.getBody().dados.id).to.not.equal(bru.getVar("ordemCompraId"));
+  });
+}

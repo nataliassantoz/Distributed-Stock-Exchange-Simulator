@@ -1,164 +1,183 @@
-# DER — Modelo de Dados do Simulador
+# DER: modelo de dados
 
 ## 1. Objetivo
 
-Definir a modelagem lógica relacional do **Distributed Stock Exchange Simulator**, incluindo entidades, atributos, chaves, relacionamentos e restrições de integridade. Este documento orienta a futura implementação no **PostgreSQL** com **Spring Data JPA/Hibernate** e **Flyway**; não representa tabelas já implementadas.
+Descrever o modelo relacional implementado no PostgreSQL 17 pelas migrations Flyway V1 a V11 (`backend/src/main/resources/db/migration`). A primeira versão deste documento ([issue #6](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/6)) era o modelo planejado. A seção 6 lista o que mudou na implementação.
 
-## 2. Diagrama Entidade-Relacionamento
+O Hibernate apenas valida o modelo (`ddl-auto: validate`). Toda mudança de esquema passa por uma nova migration.
+
+## 2. Diagrama entidade-relacionamento
 
 ```mermaid
----
-config:
-  layout: elk
-  theme: base
-  er:
-    layoutDirection: LR
-    minEntityWidth: 180
-    minEntityHeight: 80
-    entityPadding: 25
-    diagramPadding: 60
-  flowchart:
-    curve: linear
-    nodeSpacing: 150
-    rankSpacing: 180
----
 erDiagram
     USUARIO ||--|| CARTEIRA : possui
+    USUARIO ||--o{ POSICAO : tem
+    ATIVO ||--o{ POSICAO : compoe
     USUARIO ||--o{ ORDEM : envia
-    CARTEIRA ||--o{ POSICAO_CARTEIRA : contem
-    ATIVO ||--o{ POSICAO_CARTEIRA : compoe
     ATIVO ||--o{ ORDEM : negociado_em
-    ORDEM ||--o{ NEGOCIACAO : ordem_compra
-    ORDEM ||--o{ NEGOCIACAO : ordem_venda
-    EVENTO_ECONOMICO ||--o{ EVENTO_ATIVO : afeta
-    ATIVO ||--o{ EVENTO_ATIVO : afetado_por
+    ORDEM ||--o{ NEGOCIACAO : compra
+    ORDEM ||--o{ NEGOCIACAO : venda
+    USUARIO ||--o| AGENTE : e
+    AGENTE ||--o{ ATIVIDADE_AGENTE : registra
+    ATIVO ||--o{ ATIVIDADE_AGENTE : envolve
+    ORDEM |o--o{ ATIVIDADE_AGENTE : gerada_por
+    ATIVO ||--o{ EVENTO_ECONOMICO : afeta
+    USUARIO ||--o{ CONEXAO_CLIENTE : abre
 
     USUARIO {
-        id id PK
-        string nome
-        string email UK
-        string senha_hash
-        string tipo "HUMANO ou AGENTE"
-        decimal saldo_caixa
-        decimal saldo_reservado
+        bigint id PK
+        varchar nome
+        varchar email UK
+        varchar senha_hash
+        varchar tipo "HUMANO ou AGENTE"
+        numeric saldo_caixa
+        numeric saldo_reservado
     }
-
     CARTEIRA {
-        id id PK
-        id usuario_id FK,UK
+        bigint id PK
+        bigint usuario_id FK,UK
     }
-
     ATIVO {
-        id id PK
-        string ticker UK
-        string nome
-        decimal preco_inicial
-        decimal preco_atual
+        bigint id PK
+        varchar ticker UK
+        varchar nome
+        numeric preco_inicial
+        numeric preco_atual
         int quantidade_total
+        bigint ultima_sequencia_ordem
     }
-
-    POSICAO_CARTEIRA {
-        id id PK
-        id carteira_id FK
-        id ativo_id FK
+    POSICAO {
+        bigint id PK
+        bigint usuario_id FK
+        bigint ativo_id FK
         int quantidade
         int quantidade_reservada
-        decimal preco_medio
+        numeric preco_medio
     }
-
     ORDEM {
-        id id PK
-        id usuario_id FK
-        id ativo_id FK
-        string lado "COMPRA ou VENDA"
+        bigint id PK
+        bigint usuario_id FK
+        bigint ativo_id FK
+        varchar tipo "COMPRA ou VENDA"
         int quantidade_original
         int quantidade_restante
-        decimal preco_limite
-        string status
-        bigint sequencia_chegada UK
-        datetime criada_em
+        numeric preco_limite
+        varchar status "PENDENTE, CANCELADA ou EXECUTADA"
+        timestamptz criada_em
+        boolean reserva_ativa
+        bigint sequencia_chegada
+        varchar chave_idempotencia
+        varchar rastreio
     }
-
     NEGOCIACAO {
-        id id PK
-        id ordem_compra_id FK
-        id ordem_venda_id FK
+        bigint id PK
+        bigint ordem_compra_id FK
+        bigint ordem_venda_id FK
         int quantidade
-        decimal preco_execucao
-        datetime executada_em
+        numeric preco_execucao
+        timestamptz executada_em
     }
-
+    AGENTE {
+        bigint id PK
+        bigint usuario_id FK,UK
+        varchar perfil UK
+        boolean executando
+    }
+    ATIVIDADE_AGENTE {
+        bigint id PK
+        bigint agente_id FK
+        bigint ativo_id FK
+        bigint ordem_id FK
+        varchar acao
+        int quantidade
+        numeric preco
+        varchar resultado
+        varchar motivo
+        timestamptz criada_em
+    }
     EVENTO_ECONOMICO {
-        id id PK
-        string titulo
-        string descricao
-        string tipo
-        datetime ocorrido_em
+        bigint id PK
+        bigint ativo_id FK
+        varchar tipo
+        numeric variacao_percentual
+        varchar descricao
+        numeric preco_referencia_anterior
+        numeric preco_referencia
+        timestamptz disparado_em
     }
-
-    EVENTO_ATIVO {
-        id evento_id PK,FK
-        id ativo_id PK,FK
+    CONEXAO_CLIENTE {
+        bigint id PK
+        bigint usuario_id FK
+        varchar sessao_id
+        varchar conexao_id UK
+        timestamptz conectada_em
+        timestamptz desconectada_em
+        varchar motivo
+        int codigo_fechamento
     }
 ```
 
-> `POSICAO_CARTEIRA` resolve a relação N:N entre carteiras e ativos. `EVENTO_ATIVO` é uma associação **proposta** para eventos direcionados a ativos; eventos gerais podem existir sem associações. A regra de influência dos eventos sobre agentes será definida na implementação.
+As tabelas `spring_session` e `spring_session_attributes` (V7) seguem o esquema padrão do Spring Session JDBC e guardam as sessões HTTP. Elas não aparecem no diagrama.
 
-## 3. Entidades e atributos
+## 3. Tabelas
 
-| Entidade | Finalidade | Chave primária | Chaves estrangeiras |
-|---|---|---|---|
-| `USUARIO` | Investidores humanos e automatizados, identificação e caixa | `id` | — |
-| `CARTEIRA` | Carteira individual do investidor | `id` | `usuario_id` |
-| `ATIVO` | Ações fictícias negociáveis e seus preços | `id` | — |
-| `POSICAO_CARTEIRA` | Quantidade, reserva e preço médio por ativo na carteira | `id` | `carteira_id`, `ativo_id` |
-| `ORDEM` | Solicitação de compra ou venda e seu estado | `id` | `usuario_id`, `ativo_id` |
-| `NEGOCIACAO` | Execução entre uma ordem compradora e uma vendedora | `id` | `ordem_compra_id`, `ordem_venda_id` |
-| `EVENTO_ECONOMICO` | Notícia ou acontecimento econômico simulado | `id` | — |
-| `EVENTO_ATIVO` | Associação opcional de eventos a ativos | `(evento_id, ativo_id)` | `evento_id`, `ativo_id` |
+| Tabela | Migration | Finalidade |
+| --- | --- | --- |
+| `usuario` | V1 | Investidores humanos e agentes, com credenciais e caixa (`saldo_caixa`, `saldo_reservado`) |
+| `carteira` | V1 | Carteira de cada usuário (1:1) |
+| `ativo` | V1, V4 | Ações negociáveis, preço atual e contador da sequência de chegada das ordens |
+| `posicao` | V3, V11 | Quantidade, reserva e preço médio de cada ativo por usuário |
+| `ordem` | V2, V3, V4, V6, V9, V10 | Ordens limitadas, com status, reserva, sequência, chave de idempotência e código de rastreio |
+| `negociacao` | V5 | Execuções entre uma ordem de compra e uma de venda |
+| `spring_session`, `spring_session_attributes` | V7 | Sessões HTTP persistentes |
+| `agente`, `atividade_agente` | V8 | Agentes automatizados, situação e histórico de decisões |
+| `evento_economico` | V8 | Eventos disparados, com a referência antes e depois |
+| `conexao_cliente` | V9 | Histórico das conexões WebSocket e o motivo de cada encerramento |
 
-**Tipos sugeridos para PostgreSQL:** `ID` para identificadores, `NUMERIC(19,2)` para dinheiro/preços, `INTEGER` para quantidades, `BIGINT` para sequência e `TIMESTAMPTZ` para instantes. Os tipos de `status`, `lado` e `tipo` poderão ser definidos como texto com `CHECK` ou enumeração na implementação.
+## 4. Integridade
 
-## 4. Relacionamentos e cardinalidades
+1. **Unicidade:**
+   - `usuario.email`, `ativo.ticker` e `carteira.usuario_id`;
+   - `(usuario_id, ativo_id)` em `posicao`;
+   - `(ativo_id, sequencia_chegada)` em `ordem`;
+   - `(usuario_id, chave_idempotencia)` em `ordem`;
+   - `agente.usuario_id`, `agente.perfil` e `conexao_cliente.conexao_id`.
+2. **Valores válidos (`CHECK`):**
+   - preços e quantidades de ordens e negociações positivos;
+   - `saldo_caixa >= 0` e `0 <= saldo_reservado <= saldo_caixa`;
+   - `0 <= quantidade_reservada <= quantidade`;
+   - `preco_medio` nulo ou positivo;
+   - `0 <= quantidade_restante <= quantidade_original`;
+   - variação do evento entre 0 e 50%.
+3. **Domínios (`CHECK ... IN`):** `usuario.tipo`, `ordem.tipo`, `ordem.status`, `agente.perfil`, `atividade_agente.acao`, `atividade_agente.resultado`, `evento_economico.tipo` e `conexao_cliente.motivo`.
+4. **Negociação:** as ordens de compra e de venda são diferentes (`CHECK`). Que sejam do mesmo ativo, de lados opostos e de investidores distintos é garantido pela transação do Matching Engine.
+5. **Histórico preservado:** todas as chaves estrangeiras usam `ON DELETE RESTRICT`. Ordens, negociações e atividades nunca são apagadas em cascata.
+6. **Concorrência:** as constraints são a última barreira. A ordem dos locks e as transações estão no [modelo de consistência](../02-architecture/consistency-model.md).
 
-| Relacionamento | Cardinalidade | Regra |
-|---|---|---|
-| Usuário → Carteira | 1:1 | Cada usuário possui uma carteira; `usuario_id` é único. |
-| Usuário → Ordem | 1:N | Um usuário pode emitir várias ordens; cada ordem tem um proprietário. |
-| Carteira → Posição | 1:N | Uma carteira pode conter várias posições, uma por ativo. |
-| Ativo → Posição | 1:N | Um ativo pode estar em várias carteiras. |
-| Carteira ↔ Ativo | N:N | Relação materializada por `POSICAO_CARTEIRA`. |
-| Ativo → Ordem | 1:N | Cada ordem negocia exatamente um ativo. |
-| Ordem de compra → Negociação | 1:N | Uma compra pode gerar várias execuções parciais. |
-| Ordem de venda → Negociação | 1:N | Uma venda pode gerar várias execuções parciais. |
-| Evento econômico ↔ Ativo | N:N opcional | Relação materializada por `EVENTO_ATIVO`; eventos gerais não exigem ativo associado. |
+## 5. Índices
 
-## 5. Integridade e regras de negócio
+| Índice | Uso |
+| --- | --- |
+| `ix_ordem_processamento (ativo_id, status, reserva_ativa)` | Montar o livro e procurar contrapartes |
+| `ix_ordem_usuario (usuario_id)` | Ordens do investidor |
+| `uk_ordem_chave_idempotencia (usuario_id, chave_idempotencia)` | Detectar reenvio |
+| `ix_ordem_rastreio (rastreio)` | Rastreamento da ordem |
+| `ix_negociacao_ordem_compra` e `ix_negociacao_ordem_venda` | Negociações por ordem e por investidor |
+| `ix_atividade_agente_agente (agente_id, id)` | Últimas decisões de um agente |
+| `ix_conexao_cliente_usuario (usuario_id, id)` | Histórico de conexões e última desconexão |
 
-1. **Unicidade:** `USUARIO.email`, `ATIVO.ticker`, `CARTEIRA.usuario_id` e `ORDEM.sequencia_chegada` são únicos. Em `POSICAO_CARTEIRA`, o par `(carteira_id, ativo_id)` é único.
-2. **Valores válidos:** preços e quantidades de ordens devem ser positivos; saldos, reservas, quantidades de posição e quantidade restante não podem ser negativos. `quantidade_restante <= quantidade_original`.
-3. **Reservas:** `saldo_reservado <= saldo_caixa` e `quantidade_reservada <= quantidade`. Saldo disponível = `saldo_caixa - saldo_reservado`; ações disponíveis = `quantidade - quantidade_reservada`.
-4. **Negociações:** `ordem_compra_id` e `ordem_venda_id` são diferentes; a primeira deve ser de compra e a segunda de venda, do mesmo ativo e de usuários distintos. Quantidade e preço executados devem ser positivos. As validações entre registros exigem lógica transacional, não apenas `CHECK`.
-5. **Execuções parciais:** uma ordem pode participar de várias negociações. A soma das quantidades executadas não pode ultrapassar `quantidade_original`; a quantidade restante e o status devem refletir as execuções e cancelamentos.
-6. **Preço do ativo:** `preco_atual` inicia com `preco_inicial` e muda somente após negociação, usando o preço da ordem já presente no livro de ofertas, conforme as regras do mercado.
-7. **Conservação de ações:** a soma das posições dos investidores para cada ativo deve corresponder a `quantidade_total`, após a distribuição inicial; negociações apenas transferem posições.
-8. **Exclusão e histórico:** não excluir em cascata ordens e negociações históricas. A política de exclusão de usuários e ativos deve preservar referências e rastreabilidade.
-9. **Concorrência:** validação, reserva, execução e atualização de ordens, saldos e carteiras devem ocorrer em transações consistentes, com estratégia de bloqueio/isolamento definida na implementação. O DER, isoladamente, não elimina condições de corrida.
+## 6. Diferenças em relação ao modelo planejado
 
-## 6. Decisões e limites
-
-- **Saldo:** modelado em `USUARIO` para manter o escopo simples; uma entidade separada de conta financeira poderá ser avaliada futuramente.
-- **Investidores automatizados:** representados por `USUARIO.tipo = AGENTE`, com perfil opcional (`CONSERVADOR`, `MODERADO`, `AGRESSIVO`), sujeitos às mesmas regras de negociação. string perfil_agente "opcional"
-- **Ordem:** `sequencia_chegada` registra a prioridade temporal atribuída pelo servidor; preço e sequência orientam o futuro Matching Engine.
-- **Eventos econômicos:** armazenados para rastreabilidade, sem alteração direta de preços; podem influenciar decisões dos agentes.
-- **Fora do escopo desta issue:** scripts SQL, migrations Flyway, classes JPA, repositories, autenticação efetiva e implementação do Matching Engine.
+| Planejado | Implementado | Motivo |
+| --- | --- | --- |
+| `POSICAO_CARTEIRA` ligada a `CARTEIRA` | `posicao` ligada a `usuario` | O dono das reservas e dos locks é o usuário; ligar direto evita um join em toda operação |
+| `EVENTO_ATIVO` (eventos N:N com ativos) | `evento_economico.ativo_id` | Cada evento de queda afeta um ativo |
+| Perfis Conservador, Moderado e Agressivo em `usuario` | Tabela `agente` com Conservador e Agressivo | Separa a situação do agente (`executando`) dos dados de usuário |
+| Preço médio na posição | `posicao.preco_medio` (V11) | Custo médio ponderado das compras, usado no lucro/prejuízo da Carteira. A V11 preencheu as posições existentes pela média das compras já registradas |
+| — | `spring_session*`, `conexao_cliente`, `atividade_agente`, `chave_idempotencia`, `rastreio` | Sessões persistentes (R9 e R11), detecção de falhas (R11), auditoria dos agentes (R10), idempotência (R11) e observabilidade (R13) |
 
 ## 7. Referências
 
-- [Issue #6 — DB-001](https://github.com/nataliassantoz/Distributed-Stock-Exchange-Simulator/issues/6)
-- [Regras do mercado](../01-business/market-rules.md)
-- [Ativos e investidores](../01-business/assets-and-investors.md)
-- [Diagrama de arquitetura](../02-architecture/architecture-diagram.md)
-- [Decisões tecnológicas](../02-architecture/technology-decisions.md)
-
-**Artefato complementar exigido pela issue:** exportar o diagrama Mermaid acima para `docs/03-database/der.png` após revisão.
+- [Regras de mercado](../01-business/market-rules.md)
+- [Modelo de consistência](../02-architecture/consistency-model.md)
+- [Especificação da API](../04-api/api-specification.md)

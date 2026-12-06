@@ -1,0 +1,29 @@
+meta {
+  name: Consultar livro de ofertas
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/ativos/{{ordemAtivoId}}/livro-ofertas
+  body: none
+  auth: none
+}
+
+tests {
+  test("Retorna as filas do ativo consultado", function () {
+    expect(res.getStatus()).to.equal(200);
+    const livro = res.getBody().dados;
+    expect(livro.ativo).to.equal(Number(bru.getEnvVar("ordemAtivoId")));
+    expect(livro.compras).to.be.an("array");
+    expect(livro.vendas).to.be.an("array");
+  });
+
+  test("Ordena compras pelo maior preço e vendas pelo menor", function () {
+    const { compras, vendas } = res.getBody().dados;
+    const precosCompra = compras.map(oferta => Number(oferta.preco));
+    const precosVenda = vendas.map(oferta => Number(oferta.preco));
+    expect(precosCompra).to.deep.equal([...precosCompra].sort((a, b) => b - a));
+    expect(precosVenda).to.deep.equal([...precosVenda].sort((a, b) => a - b));
+  });
+}

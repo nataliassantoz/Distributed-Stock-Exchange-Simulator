@@ -1,0 +1,43 @@
+meta {
+  name: Login
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "email": "{{investidorEmail}}",
+    "senha": "{{senha}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    const dados = res.getBody().dados;
+    bru.setVar("idSessao", dados.idSessao);
+    const cookies = [].concat(res.getHeader("set-cookie") || []);
+    const sessao = cookies.map(cookie => cookie.match(/^SESSION=([^;]+)/)).find(Boolean);
+    if (sessao) bru.setVar("cookieSessao", sessao[1]);
+    bru.setVar("usuarioId", dados.usuario.id);
+    bru.setVar("emailSessao", dados.usuario.email);
+  }
+}
+
+tests {
+  test("Sessao criada para o email informado", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().dados.idSessao).to.be.a("string").and.not.empty;
+    expect(res.getBody().dados.usuario.email).to.be.a("string").and.not.empty;
+    expect(res.getBody().dados.usuario).to.not.have.property("senhaHash");
+  });
+}
