@@ -20,6 +20,11 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.AuditoriaSeguranca;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.EventoSeguranca;
 
 import static br.com.nataliasantos.distributedstockexchangesimulator.domain.service.autenticacao.AutenticacaoService.normalizarEmail;
 
@@ -46,7 +51,7 @@ public class SecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository repository,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver,
-            ApiResultUtil<Void> result, HttpResponseUtil responseUtil) throws Exception {
+            ApiResultUtil<Void> result, HttpResponseUtil responseUtil, AuditoriaSeguranca auditoria) throws Exception {
         return http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/cadastro", "/api/auth/login", "/api/auth/csrf", "/actuator/health", "/error").permitAll()
@@ -60,8 +65,17 @@ public class SecurityConfiguration {
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> resolver.resolveException(request, response, null,
                                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Autenticação necessária. Faça login para continuar.")))
-                        .accessDeniedHandler((request, response, exception) -> resolver.resolveException(request, response, null,
-                                new ResponseStatusException(HttpStatus.FORBIDDEN, "Acesso negado. Verifique suas permissões e o token CSRF."))))
+                        .accessDeniedHandler((request, response, exception) -> {
+                            var usuario = SecurityContextHolder.getContext().getAuthentication();
+                            var autenticado = usuario != null && usuario.isAuthenticated()
+                                    && !(usuario instanceof AnonymousAuthenticationToken);
+                            auditoria.registrar(exception instanceof CsrfException
+                                            ? EventoSeguranca.CSRF_INVALIDO : EventoSeguranca.ACESSO_NEGADO,
+                                    autenticado ? Long.valueOf(usuario.getName()) : null,
+                                    "metodo", request.getMethod(), "rota", request.getRequestURI());
+                            resolver.resolveException(request, response, null,
+                                    new ResponseStatusException(HttpStatus.FORBIDDEN, "Acesso negado. Verifique suas permissões e o token CSRF."));
+                        }))
                 .build();
     }
 }

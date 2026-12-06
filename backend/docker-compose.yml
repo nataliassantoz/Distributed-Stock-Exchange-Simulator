@@ -24,15 +24,59 @@ services:
   backend:
     profiles: ["app"]
     build: .
+    image: stock-exchange-backend
+    restart: unless-stopped
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/stock_exchange
       DB_USER: stock_user
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOG_FORMATO:-logstash}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1g
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     depends_on:
       postgres:
+        condition: service_healthy
+
+  frontend:
+    profiles: ["app"]
+    build: ../frontend/homebroker
+    image: stock-exchange-frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${FRONT_PORT:-8081}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      backend:
         condition: service_healthy
 
 volumes:

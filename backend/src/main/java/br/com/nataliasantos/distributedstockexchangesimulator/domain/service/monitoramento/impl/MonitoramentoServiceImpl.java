@@ -4,6 +4,8 @@ import br.com.nataliasantos.distributedstockexchangesimulator.api.dto.monitorame
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResult;
 import br.com.nataliasantos.distributedstockexchangesimulator.api.utils.ApiResultUtil;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.MetricasMercado;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.AuditoriaSeguranca;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.EventoSeguranca;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.service.monitoramento.MonitoramentoService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -56,8 +58,16 @@ public class MonitoramentoServiceImpl implements MonitoramentoService {
                 ManagementFactory.getRuntimeMXBean().getUptime() / 1000, ordens,
                 latencia(registro.find(MetricasMercado.PROCESSAMENTO).tags("operacao", "registrar", "resultado", "aceita").timer()),
                 latencia(registro.find(MetricasMercado.PROCESSAMENTO).tags("operacao", "cancelar", "resultado", "cancelada").timer()),
-                negociacoes, tempoReal, recursos);
+                negociacoes, tempoReal, recursos, new MonitoramentoDTO.Response.Seguranca(
+                        seguranca(EventoSeguranca.ACESSO_NEGADO), seguranca(EventoSeguranca.CAMPO_NAO_PERMITIDO),
+                        seguranca(EventoSeguranca.CSRF_INVALIDO), seguranca(EventoSeguranca.LOGIN_RECUSADO),
+                        seguranca(EventoSeguranca.LOGIN_BLOQUEADO)));
         return resultUtil.resultSucesso(HttpStatus.OK, resumo);
+    }
+
+    private long seguranca(EventoSeguranca evento) {
+        return (long) registro.find(AuditoriaSeguranca.METRICA).tag("evento", evento.name()).counters().stream()
+                .mapToDouble(Counter::count).sum();
     }
 
     private long execucoes(String operacao, String resultado) {

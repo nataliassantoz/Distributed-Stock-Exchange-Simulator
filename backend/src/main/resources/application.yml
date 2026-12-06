@@ -12,6 +12,11 @@ spring:
   session:
     jdbc:
       initialize-schema: never
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -34,7 +39,14 @@ logging:
   level:
     mercado.ordens: ${LOG_ORDENS:INFO}
 
+seguranca:
+  login:
+    maximo-tentativas: 5
+    janela: 15m
+    bloqueio: 5m
+
 server:
+  shutdown: graceful
   error:
     include-stacktrace: never
     include-exception: false

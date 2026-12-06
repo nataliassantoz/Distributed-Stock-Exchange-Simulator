@@ -8,6 +8,8 @@ import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.StatusO
 import br.com.nataliasantos.distributedstockexchangesimulator.core.enums.TipoOrdem;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.MetricasMercado;
 import br.com.nataliasantos.distributedstockexchangesimulator.core.observabilidade.RastroOrdem;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.AuditoriaSeguranca;
+import br.com.nataliasantos.distributedstockexchangesimulator.core.seguranca.EventoSeguranca;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.carteira.Posicao;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.negociacao.Negociacao;
 import br.com.nataliasantos.distributedstockexchangesimulator.domain.entity.ordem.Ordem;
@@ -62,6 +64,7 @@ public class OrdensServiceImpl implements OrdensService {
     private final ApiResultUtil<OrdemDTO.Response.Rastreamento> rastreamentoResult;
     private final RastroOrdem rastro;
     private final MetricasMercado metricas;
+    private final AuditoriaSeguranca auditoria;
 
     @Override
     @Transactional
@@ -259,9 +262,7 @@ public class OrdensServiceImpl implements OrdensService {
     @Override
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResult<OrdemDTO.Response.Rastreamento>> rastrear(Long idInvestidor, Long idOrdem) {
-        var ordem = ordemRepository.findById(idOrdem)
-                .filter(encontrada -> encontrada.getInvestidor().getId().equals(idInvestidor))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
+        var ordem = ordemDoInvestidor(idInvestidor, idOrdem, "rastrear");
         var registros = ordem.getRastreio() == null ? List.<RastroOrdem.Registro>of() : rastro.doRastreio(ordem.getRastreio());
         if (registros.isEmpty()) {
             return rastreamentoResult.resultSucesso(HttpStatus.OK, rastreamento(ordem, "banco",
@@ -276,6 +277,18 @@ public class OrdensServiceImpl implements OrdensService {
         registros.stream().map(OrdensUtil::paraEtapa).forEach(etapas::add);
         return rastreamentoResult.resultSucesso(HttpStatus.OK,
                 rastreamento(ordem, completo ? "eventos" : "misto", etapas));
+    }
+
+    private Ordem ordemDoInvestidor(Long idInvestidor, Long idOrdem, String operacao) {
+        var ordem = ordemRepository.findById(idOrdem)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
+        var dono = ordem.getInvestidor().getId();
+        if (!dono.equals(idInvestidor)) {
+            auditoria.registrar(EventoSeguranca.ACESSO_NEGADO, idInvestidor, "recurso", "ordem",
+                    "recursoId", idOrdem, "operacao", operacao, "donoId", dono);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada");
+        }
+        return ordem;
     }
 
     private static OrdemDTO.Response.Rastreamento rastreamento(Ordem ordem, String origem,
@@ -303,7 +316,10 @@ public class OrdensServiceImpl implements OrdensService {
 
     private ResponseEntity<ApiResult<OrdemDTO.Response.Ordem>> processarCancelamento(Long idInvestidor, Long idOrdem) {
         var idAtivo = ordemRepository.buscarAtivoDaOrdem(idOrdem, idInvestidor)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada"));
+                .orElseThrow(() -> {
+                    ordemDoInvestidor(idInvestidor, idOrdem, "cancelar");
+                    return new ResponseStatusException(HttpStatus.NOT_FOUND, "Ordem não encontrada");
+                });
 
         var ativo = ativoRepository.buscarParaAtualizacao(idAtivo)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ativo não encontrado"));
